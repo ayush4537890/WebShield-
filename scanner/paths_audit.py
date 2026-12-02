@@ -1,0 +1,245 @@
+"""Module 5: Custom-404 (Soft-404) baseline filter and rate-limited sensitive path audit."""
+
+from __future__ import annotations
+
+import re
+import time
+import urllib.parse
+import uuid
+from typing import Any
+
+import config
+from scanner import build_result, get_module_knowledge
+from scanner.validator import RequestBudget, SafeRequestError, safe_request
+
+MODULE_ID = '05_exposed_paths'
+
+
+def _resolve_probe_base(target_url: str) -> str:
+    """Compute base URL for probing, isolating /demo-weak and /demo-secure prefixes."""
+    parsed = urllib.parse.urlsplit(target_url)
+    scheme = parsed.scheme.lower()
+    netloc = parsed.netloc
+    clean_path = parsed.path.rstrip('/')
+
+    if clean_path.startswith('/demo-weak'):
+        prefix = '/demo-weak'
+    elif clean_path.startswith('/demo-secure'):
+        prefix = '/demo-secure'
+    else:
+        prefix = clean_path
+
+    return f'{scheme}://{netloc}{prefix}'
+
+
+def _normalize_snippet(body: str, strip_token: str = '') -> str:
+    """Normalize the first 300 characters of an HTTP response body for Soft-404 comparison."""
+    text = body or ''
+    if strip_token:
+        text = text.replace(strip_token, '')
+        text = text.replace(strip_token.lstrip('/'), '')
+    collapsed = re.sub(r'\s+', ' ', text).strip()
+    return collapsed[:300]
+
+
+def _is_soft_404(
+    probe_status: int,
+    probe_body: str,
+    probe_path: str,
+    baseline_status: int | None,
+    baseline_length: int,
+    baseline_snippet: str,
+) -> bool:
+    """Determine if a probed response is a 404/410 or matches the Soft-404 baseline."""
+    if probe_status in (404, 410):
+        return True
+
+    if baseline_status == 200 and probe_status == 200:
+        length_diff = abs(len(probe_body) - baseline_length)
+        tolerance = max(60, baseline_length * 0.15)
+        if length_diff <= tolerance:
+            return True
+        probe_snippet = _normalize_snippet(probe_body, probe_path)
+        if baseline_snippet and probe_snippet == baseline_snippet:
+            return True
+
+    return False
+
+
+def run_audit(
+    target_url: str,
+    initial_response: Any,  # noqa: ARG001 - consistent module interface
+    budget: RequestBudget,
+) -> dict[str, Any]:
+    """Run Custom-404 baseline capture followed by rate-limited sensitive path checks."""
+    knowledge = get_module_knowledge(MODULE_ID)
+    module_name = knowledge.get('module_name', 'Exposed Paths & Files')
+    owasp_category = knowledge.get('owasp_category', 'A02:2025 - Security Misconfiguration')
+    default_remediation = list(knowledge.get('remediation', []))
+    paths_cfg = knowledge.get('sensitive_paths', {})
+
+    critical_paths = list(paths_cfg.get('critical', ['/.env', '/.git/config', '/phpinfo.php', '/server-status']))
+    medium_paths = list(paths_cfg.get('medium', ['/admin']))
+    info_paths = list(paths_cfg.get('info', ['/robots.txt', '/.well-known/security.txt']))
+
+    probe_base = _resolve_probe_base(target_url)
+
+    # 1. Custom-404 baseline check BEFORE sensitive paths
+    nonce_segment = f'webshield-nonexistent-{uuid.uuid4().hex[:10]}'
+    baseline_url = f'{probe_base}/{nonce_segment}'
+    baseline_status: int | None = None
+    baseline_length = 0
+    baseline_snippet = ''
+    baseline_error: str | None = None
+
+    try:
+        baseline_resp = safe_request('GET', baseline_url, budget, follow_redirects=False)
+        baseline_status = baseline_resp.status_code
+        baseline_body = baseline_resp.text or ''
+        baseline_length = len(baseline_body)
+        baseline_snippet = _normalize_snippet(baseline_body, nonce_segment)
+    except SafeRequestError as exc:
+        baseline_error = str(exc)
+
+    exposed_critical: list[str] = []
+    exposed_medium: list[str] = []
+    soft_404_filtered: list[str] = []
+    info_found: list[str] = []
+    probe_details: dict[str, dict[str, Any]] = {}
+    findings: list[str] = [
+        (
+            f'Custom-404 baseline probe ({nonce_segment}) returned HTTP {baseline_status} ({baseline_length} bytes).'
+            if baseline_status is not None
+            else f'Custom-404 baseline probe encountered an error: {baseline_error}'
+        )
+    ]
+
+    all_probes = (
+        [(p, 'critical') for p in critical_paths]
+        + [(p, 'medium') for p in medium_paths]
+        + [(p, 'info') for p in info_paths]
+    )
+
+    for probe_path, tier in all_probes:
+        if budget.remaining <= 0:
+            findings.append('Stopped remaining path probes because scan request budget reached its cap.')
+            break
+
+        if config.PATH_PROBE_DELAY > 0:
+            time.sleep(config.PATH_PROBE_DELAY)
+
+        probe_url = f'{probe_base}{probe_path}'
+        try:
+            resp = safe_request('GET', probe_url, budget, follow_redirects=False)
+        except SafeRequestError as exc:
+            probe_details[probe_path] = {'tier': tier, 'error': str(exc)}
+            continue
+
+        status_code = resp.status_code
+        body = resp.text or ''
+
+        if status_code in (404, 410):
+            probe_details[probe_path] = {'tier': tier, 'status_code': status_code, 'exposed': False, 'filtered_reason': f'HTTP {status_code}'}
+            continue
+
+        if baseline_status == 200 and _is_soft_404(
+            status_code,
+            body,
+            probe_path,
+            baseline_status,
+            baseline_length,
+            baseline_snippet,
+        ):
+            soft_404_filtered.append(probe_path)
+            probe_details[probe_path] = {
+                'tier': tier,
+                'status_code': status_code,
+                'exposed': False,
+                'filtered_reason': 'soft_404_baseline_match',
+                'length': len(body),
+            }
+            continue
+
+        is_exposed_200 = status_code == 200
+        probe_details[probe_path] = {
+            'tier': tier,
+            'status_code': status_code,
+            'exposed': is_exposed_200,
+            'length': len(body),
+        }
+
+        if is_exposed_200:
+            if tier == 'critical':
+                exposed_critical.append(probe_path)
+                findings.append(f'CRITICAL exposure: {probe_path} is publicly accessible (HTTP 200, {len(body)} bytes).')
+            elif tier == 'medium':
+                exposed_medium.append(probe_path)
+                findings.append(f'Medium exposure: administrative route {probe_path} returned HTTP 200.')
+            else:
+                info_found.append(probe_path)
+                if probe_path == '/.well-known/security.txt':
+                    findings.append('Positive practice: /.well-known/security.txt is present (HTTP 200).')
+                else:
+                    findings.append(f'Informational file present: {probe_path} (HTTP 200).')
+
+    if soft_404_filtered:
+        findings.append(
+            f'Soft-404 baseline filter eliminated {len(soft_404_filtered)} false positive path(s): {", ".join(soft_404_filtered)}.'
+        )
+
+    if '/.well-known/security.txt' not in info_found:
+        findings.append('Optional security hygiene: /.well-known/security.txt was not found (recommended for vulnerability disclosure).')
+
+    if not exposed_critical and not exposed_medium:
+        findings.append('No sensitive configuration, source-control, or exposed admin paths were detected.')
+
+    if exposed_critical:
+        status = 'FAIL'
+        severity = 'High'
+        deduction = 20
+        summary = f'Exposed critical path(s) detected: {", ".join(exposed_critical)}.'
+        remediation = default_remediation
+    elif exposed_medium:
+        status = 'WARN'
+        severity = 'Medium'
+        deduction = 10
+        summary = f'Exposed sensitive/admin path(s) detected: {", ".join(exposed_medium)}.'
+        remediation = default_remediation
+    else:
+        status = 'PASS'
+        severity = 'Info'
+        deduction = 0
+        summary = 'No sensitive files or exposed administrative endpoints detected after Soft-404 filtering.'
+        remediation = (
+            ['Consider publishing /.well-known/security.txt per RFC 9116.']
+            if '/.well-known/security.txt' not in info_found
+            else []
+        )
+
+    return build_result(
+        module_id=MODULE_ID,
+        module_name=module_name,
+        status=status,
+        severity=severity,
+        score_deduction=deduction,
+        owasp_category=owasp_category,
+        summary=summary,
+        findings=findings,
+        remediation=remediation,
+        evidence={
+            'probe_base': probe_base,
+            'baseline': {
+                'checked': True,
+                'url': baseline_url,
+                'baseline_status': baseline_status,
+                'baseline_length': baseline_length,
+                'error': baseline_error,
+            },
+            'soft_404_filtered_count': len(soft_404_filtered),
+            'soft_404_filtered_paths': soft_404_filtered,
+            'exposed_critical': exposed_critical,
+            'exposed_medium': exposed_medium,
+            'info_paths_found': info_found,
+            'probes': probe_details,
+        },
+    )

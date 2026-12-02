@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}{{ error_title }} — WebShield v1.0{% endblock %}
+
+{% block content %}
+<section aria-labelledby="error-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>system/error_guard
+      </span>
+      <span class="pill-tag pill-tag--fail">[BLOCKED]</span>
+    </div>
+    <div class="terminal-card__body">
+      <div class="error-code">ERR_CODE: {{ error_code }}</div>
+      <h1 id="error-heading" class="hero__heading" style="font-size: 1.55rem; margin-bottom: 0.75rem;">
+        {{ error_title }}
+      </h1>
+      <p style="color: var(--text-secondary); margin-bottom: 1.25rem;">
+        {{ error_message }}
+      </p>
+
+      {% if target_url %}
+      <div class="meta-item" style="margin-bottom: 1.5rem;">
+        <span class="meta-item__key">submitted_target</span>
+        <span class="meta-item__val">{{ target_url }}</span>
+      </div>
+      {% endif %}
+
+      <div class="action-row">
+        <a class="btn btn--primary" href="{{ url_for('index') }}">return to scanner</a>
+        <a class="btn btn--secondary" href="{{ url_for('index') }}#demo-actions">try offline demo</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

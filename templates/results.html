@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}Audit Report (Grade {{ scan.grade }}) — WebShield v1.0{% endblock %}
+
+{% block content %}
+<section aria-labelledby="summary-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span id="summary-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>summary/audit_grade
+      </span>
+      <span class="pill-tag">SCAN #{{ scan.id }}</span>
+    </div>
+    <div class="terminal-card__body">
+      <div class="summary-grid">
+        <div class="grade-badge grade-badge--{{ scan.grade }}" aria-label="Audit grade {{ scan.grade }}">
+          <span class="grade-badge__letter">{{ scan.grade }}</span>
+          <span class="grade-badge__label">GRADE</span>
+        </div>
+
+        <div>
+          <div class="score-row">
+            <span class="score-row__value">{{ scan.score }}/100</span>
+            <span class="pill-tag {% if scan.score >= 90 %}pill-tag--pass{% elif scan.score >= 60 %}pill-tag--warn{% else %}pill-tag--fail{% endif %}">
+              {% if scan.score >= 90 %}HARDENED{% elif scan.score >= 70 %}MODERATE RISK{% else %}EXPOSED{% endif %}
+            </span>
+          </div>
+
+          <div
+            class="progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="{{ scan.score }}"
+            aria-label="Security score {{ scan.score }} out of 100"
+          >
+            <div
+              class="progress-fill {% if scan.score < 60 %}progress-fill--fail{% elif scan.score < 80 %}progress-fill--warn{% endif %}"
+              style="width: {{ scan.score }}%;"
+            ></div>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item">
+              <span class="meta-item__key">target_url</span>
+              <span class="meta-item__val">{{ scan.target_url }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-item__key">completed_at</span>
+              <span class="meta-item__val">{{ scan.created_at }}</span>
+            </div>
+          </div>
+
+          <div class="counters-row">
+            <span class="counter-chip pill-tag--pass">PASS: {{ scan.summary_counts.pass }}</span>
+            <span class="counter-chip pill-tag--warn">WARN: {{ scan.summary_counts.warn }}</span>
+            <span class="counter-chip pill-tag--fail">FAIL: {{ scan.summary_counts.fail }}</span>
+            <span class="counter-chip">TOTAL DEDUCTION: -{{ scan.summary_counts.total_deduction }} pts</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="results-stack" aria-label="Detailed module audit findings">
+  {% for item in scan.results %}
+  <article class="terminal-card">
+    <div class="terminal-card__bar">
+      <span class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>audit/{{ item.module_id }} &mdash; {{ item.module_name }}
+      </span>
+      <div class="audit-card__meta">
+        <span class="pill-tag">{{ item.owasp_category }}</span>
+        <span class="pill-tag">
+          {{ item.severity }} ({% if item.score_deduction > 0 %}-{{ item.score_deduction }}{% else %}0{% endif %} pts)
+        </span>
+        <span class="pill-tag pill-tag--{{ item.status|lower }}">[{{ item.status }}]</span>
+      </div>
+    </div>
+
+    <div class="terminal-card__body">
+      <p class="audit-card__summary">{{ item.summary }}</p>
+
+      {% if item.findings %}
+      <div class="audit-block-title">observations</div>
+      <ul class="findings-list">
+        {% for finding in item.findings %}
+        <li>{{ finding }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      {% if item.heuristic_note %}
+      <div class="heuristic-banner" role="note">
+        <strong>[HEURISTIC DISCLAIMER]</strong> {{ item.heuristic_note }}
+      </div>
+      {% endif %}
+
+      {% if item.remediation %}
+      <div class="remediation-box">
+        <div class="remediation-box__title">&gt; remediation</div>
+        <ul class="remediation-list">
+          {% for step in item.remediation %}
+          <li>{{ step }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+
+<div class="action-row" style="margin-top: 2rem;">
+  <a class="btn btn--primary" href="{{ url_for('index') }}">run another audit</a>
+  <a class="btn btn--secondary" href="{{ url_for('index') }}#demo-actions">test offline demos</a>
+</div>
+{% endblock %}

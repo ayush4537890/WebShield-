@@ -1,0 +1,110 @@
+{
+  "owasp_version": "OWASP Top 10:2025",
+  "modules": {
+    "01_tls_ssl": {
+      "module_name": "TLS / SSL Audit",
+      "owasp_category": "A04:2025 - Cryptographic Failures",
+      "description": "Evaluates HTTPS usage, TLS protocol version, certificate trust/expiry, and HTTP-to-HTTPS redirect behavior.",
+      "remediation": [
+        "Serve the application exclusively over HTTPS using TLS 1.2 or TLS 1.3.",
+        "Configure an automatic HTTP (port 80) to HTTPS (port 443) 301 permanent redirect.",
+        "Renew TLS certificates before they reach 30 days remaining using automated issuance (e.g., ACME / Let's Encrypt)."
+      ]
+    },
+    "02_http_headers": {
+      "module_name": "HTTP Security Headers",
+      "owasp_category": "A02:2025 - Security Misconfiguration",
+      "description": "Audits 6 core browser defense headers and inspects directive strength.",
+      "headers": {
+        "Content-Security-Policy": {
+          "guidance": "Define a strict Content-Security-Policy (for example: default-src 'self') without 'unsafe-inline', 'unsafe-eval', or wildcard '*' sources."
+        },
+        "Strict-Transport-Security": {
+          "min_max_age": 15552000,
+          "guidance": "Set Strict-Transport-Security with max-age of at least 15552000 seconds (6 months), such as: max-age=31536000; includeSubDomains."
+        },
+        "X-Frame-Options": {
+          "allowed": ["DENY", "SAMEORIGIN"],
+          "guidance": "Set X-Frame-Options to DENY or SAMEORIGIN (and pair with CSP frame-ancestors) to block clickjacking."
+        },
+        "X-Content-Type-Options": {
+          "expected": "nosniff",
+          "guidance": "Set X-Content-Type-Options: nosniff to prevent browser MIME-type sniffing."
+        },
+        "Referrer-Policy": {
+          "safe_values": [
+            "no-referrer",
+            "no-referrer-when-downgrade",
+            "same-origin",
+            "strict-origin",
+            "strict-origin-when-cross-origin"
+          ],
+          "guidance": "Set Referrer-Policy to strict-origin-when-cross-origin, no-referrer, or same-origin to limit URL leakage."
+        },
+        "Permissions-Policy": {
+          "guidance": "Set Permissions-Policy to explicitly disable unused browser APIs (for example: geolocation=(), camera=(), microphone=())."
+        }
+      }
+    },
+    "03_cookie_security": {
+      "module_name": "Cookie Security Flags",
+      "owasp_category": "A02:2025 - Security Misconfiguration",
+      "description": "Inspects every Set-Cookie header for HttpOnly, Secure, and SameSite protections.",
+      "session_keywords": ["session", "sessionid", "session_id", "sid", "token", "auth", "jwt", "access_token"],
+      "remediation": [
+        "Add the HttpOnly flag to prevent client-side JavaScript from reading sensitive cookies.",
+        "Add the Secure flag so cookies are only transmitted over encrypted HTTPS connections.",
+        "Set SameSite=Lax or SameSite=Strict (use SameSite=None only together with Secure) to reduce CSRF risk."
+      ]
+    },
+    "04_cors_methods": {
+      "module_name": "CORS & HTTP Methods",
+      "owasp_category": "A02:2025 - Security Misconfiguration",
+      "description": "Checks Cross-Origin Resource Sharing policies and risky HTTP methods advertised via OPTIONS.",
+      "risky_methods": ["PUT", "DELETE", "TRACE", "CONNECT"],
+      "remediation": [
+        "Restrict Access-Control-Allow-Origin to an explicit allowlist of trusted origins instead of '*' or blind origin reflection.",
+        "Never combine reflected origins or wildcard origins with Access-Control-Allow-Credentials: true.",
+        "Disable unnecessary HTTP methods (TRACE, PUT, DELETE, CONNECT) at the web server or reverse proxy."
+      ]
+    },
+    "05_exposed_paths": {
+      "module_name": "Exposed Paths & Files",
+      "owasp_category": "A02:2025 - Security Misconfiguration",
+      "description": "Probes high-risk configuration, version-control, and admin endpoints after filtering Soft-404 responses.",
+      "sensitive_paths": {
+        "critical": ["/.env", "/.git/config", "/phpinfo.php", "/server-status"],
+        "medium": ["/admin"],
+        "info": ["/robots.txt", "/.well-known/security.txt"]
+      },
+      "remediation": [
+        "Remove or block public web server access to dotfiles (/.env, /.git/) and diagnostic endpoints (/phpinfo.php, /server-status).",
+        "Restrict administrative interfaces (/admin) behind authentication, VPN/allowlisting, or separate internal routes.",
+        "Publish a RFC 9116 security contact file at /.well-known/security.txt."
+      ]
+    },
+    "06_version_disclosure": {
+      "module_name": "Server Banner & Version Disclosure",
+      "owasp_category": "A02:2025 - Security Misconfiguration",
+      "description": "Detects exact software version numbers and framework identifiers leaked in HTTP response headers.",
+      "headers": ["Server", "X-Powered-By", "X-AspNet-Version", "X-Generator"],
+      "remediation": [
+        "Strip X-Powered-By, X-AspNet-Version, and X-Generator headers in your application or reverse proxy.",
+        "Configure the web server to suppress exact version numbers from the Server header (e.g., ServerTokens Prod in Apache or server_tokens off in Nginx)."
+      ]
+    },
+    "07_forms_hygiene": {
+      "module_name": "Forms, CSRF & Reflection Hygiene",
+      "owasp_category": "A05:2025 - Injection / CSRF Hygiene",
+      "description": "Performs passive HTML POST form inspection for anti-CSRF tokens and a benign GET reflection encoding check.",
+      "csrf_identifiers": ["csrf", "xsrf", "_token", "authenticity_token", "nonce"],
+      "canary_param": "ws_check",
+      "canary_value": "wsProbe7391\"'<>",
+      "heuristic_note": "Heuristic check only: Passive form inspection and benign canary reflection highlight potential risks but require manual developer confirmation to prove exploitability.",
+      "remediation": [
+        "Include an unpredictable, per-session anti-CSRF token inside every state-changing HTML POST form and validate it server-side.",
+        "Contextually HTML-encode all untrusted query parameters and user-supplied values before rendering them inside HTML responses."
+      ]
+    }
+  }
+}

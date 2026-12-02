@@ -1,0 +1,41 @@
+/* WebShield v1.0 Phase 1 — Dark Terminal Design Tokens */
+
+:root {
+  /* Core Surfaces */
+  --bg-page: #07070a;
+  --bg-card: #0e0e13;
+  --bg-panel: #14141c;
+
+  /* Borders */
+  --border-subtle: #22222b;
+  --border-hover: #2f2f3d;
+
+  /* Typography Colors */
+  --text-primary: #ececf1;
+  --text-secondary: #9898a6;
+  --text-muted: #6b6b7a;
+
+  /* Primary Brand Accent */
+  --accent: #10b981;
+  --accent-glow: rgba(16, 185, 129, 0.14);
+
+  /* Semantic Audit Statuses */
+  --status-pass: #10b981;
+  --status-warn: #f59e0b;
+  --status-fail: #ef4444;
+  --status-info: #94a3b8;
+
+  /* Radii & Spacing */
+  --radius-card: 16px;
+  --radius-sm: 8px;
+  --space-xs: 0.375rem;
+  --space-sm: 0.75rem;
+  --space-md: 1.25rem;
+  --space-lg: 2rem;
+  --space-xl: 3rem;
+
+  /* Font Stacks */
+  --font-display: 'Silkscreen', 'Courier New', monospace;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+}

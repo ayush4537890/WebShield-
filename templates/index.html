@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}WebShield v1.0 — Security Audit Console{% endblock %}
+
+{% block content %}
+<section class="hero" aria-labelledby="hero-heading">
+  <p class="eyebrow">AUDIT CONSOLE // PHASE 01</p>
+  <h1 id="hero-heading" class="hero__heading">Automated Web Exposure &amp; Hygiene Auditor</h1>
+  <p class="hero__subtitle">
+    Inspect authorized HTTP/HTTPS targets across 7 non-intrusive OWASP Top 10:2025 checks with
+    Soft-404 false-positive filtering, SSRF redirect protection, and 0&ndash;100 risk grading.
+  </p>
+
+  <div class="prompt-line" aria-hidden="true">
+    <span class="notice-bar__prefix">$</span>
+    <span class="prompt-line__cmd">webshield --audit --read-only --checks=7 --budget=20</span>
+    <span class="cursor-blink"></span>
+  </div>
+
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span class="terminal-card__title"><span class="prompt-arrow">&gt;</span>console/target_audit</span>
+      <span class="pill-tag">[READ-ONLY GUARDED]</span>
+    </div>
+    <div class="terminal-card__body">
+      <form id="scan-form" class="scan-form" method="POST" action="{{ url_for('run_audit_scan') }}" novalidate>
+        <div>
+          <label class="field-label" for="target-url-input">target_url (http:// or https://)</label>
+          <div class="url-input-wrap">
+            <span class="url-input-wrap__prefix" aria-hidden="true">&gt;</span>
+            <input
+              id="target-url-input"
+              class="url-input"
+              type="url"
+              name="target_url"
+              placeholder="https://example.com or http://127.0.0.1:5000/demo-weak"
+              required
+              autocomplete="url"
+            >
+          </div>
+        </div>
+
+        <label class="auth-check" for="authorized-checkbox">
+          <input id="authorized-checkbox" type="checkbox" name="authorized" value="on" required>
+          <span class="auth-check__label">
+            <strong>Mandatory Authorization Gate:</strong> I confirm that I own this target or hold explicit
+            permission to perform non-intrusive security configuration checks against it.
+          </span>
+        </label>
+
+        <div id="form-feedback" class="form-feedback" role="alert" aria-live="polite"></div>
+
+        <div class="action-row">
+          <button id="run-audit-btn" class="btn btn--primary" type="submit">
+            run security audit
+          </button>
+        </div>
+
+        <div id="demo-actions" class="demo-divider">
+          <span class="demo-divider__label">&gt; offline built-in verification targets:</span>
+          <div class="demo-buttons">
+            <button
+              class="btn btn--secondary btn--demo-weak"
+              type="button"
+              data-demo-path="/demo-weak"
+            >
+              test /demo-weak [F]
+            </button>
+            <button
+              class="btn btn--secondary btn--demo-secure"
+              type="button"
+              data-demo-path="/demo-secure"
+            >
+              test /demo-secure [A]
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="checks-overview-heading">
+  <div class="section-header">
+    <h2 id="checks-overview-heading" class="section-title">&gt; pipeline/7_audit_modules</h2>
+    <span class="section-sub">max 20 requests/scan &middot; 0.12s probe delay</span>
+  </div>
+
+  <div class="overview-grid">
+    {% for mod in modules %}
+    <article class="terminal-card">
+      <div class="terminal-card__bar">
+        <span class="terminal-card__title"><span class="prompt-arrow">&gt;</span>audit/{{ mod.module_id }}</span>
+        <span class="pill-tag">{{ mod.owasp_category.split(' - ')[0] }}</span>
+      </div>
+      <div class="terminal-card__body">
+        <strong>{{ mod.module_name }}</strong>
+        <ul class="check-list">
+          <li>{{ mod.description }}</li>
+          <li>Mapped to {{ mod.owasp_category }}</li>
+        </ul>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

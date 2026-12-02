@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WebShield v1.0 — Non-Intrusive Security Audit Console{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/terminal.css') }}">
+</head>
+<body>
+  <div id="notice-bar" class="notice-bar" role="region" aria-label="Authorization notice">
+    <div class="container notice-bar__inner">
+      <div class="notice-bar__text">
+        <span class="notice-bar__prefix">&gt; notice:</span>
+        <span>scan authorized targets only &mdash;</span>
+        <a class="notice-bar__link" href="{{ url_for('index') }}#demo-actions">try built-in offline demo</a>
+      </div>
+      <button id="notice-close-btn" class="notice-bar__close" type="button" aria-label="Dismiss notice">&times;</button>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="{{ url_for('index') }}">
+        <span class="brand__dot" aria-hidden="true"></span>
+        <span>WEBSHIELD</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a class="site-nav__link" href="{{ url_for('index') }}">scanner</a>
+        <a class="site-nav__link" href="{{ url_for('demo_weak') }}">demo_weak</a>
+        <a class="site-nav__link" href="{{ url_for('demo_secure') }}">demo_secure</a>
+        <a class="btn-nav" href="{{ url_for('index') }}">new_scan</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div class="container">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <span>&gt; webshield v1.0 // phase 01 core engine (read-only audit)</span>
+      <span>owasp top 10:2025 aligned &middot; ssrf &amp; budget guarded</span>
+    </div>
+  </footer>
+
+  <button id="scroll-top-btn" class="scroll-top-btn" type="button" aria-label="Scroll to top">
+    &uarr; top
+  </button>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
