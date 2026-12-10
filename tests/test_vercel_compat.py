@@ -1,4 +1,4 @@
-"""Tests verifying Vercel serverless entrypoint, host guards, ProxyFix, and local isolation."""
+"""Tests verifying Vercel zero-config Flask manifest, host guards, ProxyFix, and local isolation."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import app as app_module
 import config
 from app import create_app
 
@@ -15,22 +16,20 @@ from app import create_app
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
-def test_vercel_manifest_and_entrypoint():
+def test_vercel_manifest_and_root_entrypoint():
     manifest = json.loads((ROOT_DIR / 'vercel.json').read_text(encoding='utf-8'))
-    assert manifest['rewrites'] == [{'source': '/(.*)', 'destination': '/api/index'}]
-    fn_cfg = manifest['functions']['api/index.py']
+    assert 'rewrites' not in manifest
+    assert not (ROOT_DIR / 'api' / 'index.py').exists()
+    fn_cfg = manifest['functions']['app.py']
     assert fn_cfg['maxDuration'] <= 60
-    for folder in ('templates', 'static', 'rules'):
-        assert folder in fn_cfg['includeFiles']
 
-    # Importing api.index exposes WSGI app and responds on demo/home routes
-    import importlib
-
-    entry = importlib.import_module('api.index')
-    assert hasattr(entry, 'app')
-    entry.app.config['TESTING'] = True
-    resp = entry.app.test_client().get('/demo-weak')
-    assert resp.status_code == 200
+    # Root app.py exports module-level Flask WSGI app and serves home + static CSS
+    assert hasattr(app_module, 'app')
+    app_module.app.config['TESTING'] = True
+    client = app_module.app.test_client()
+    assert client.get('/').status_code == 200
+    assert client.get('/demo-weak').status_code == 200
+    assert client.get('/static/css/phase2.css').status_code == 200
 
 
 def test_vercel_env_defaults_via_subprocess():
@@ -83,6 +82,12 @@ def test_vercel_mode_host_guard_proxyfix_and_form_flag(temp_db, monkeypatch):
     assert home_resp.status_code == 200
     home_html = home_resp.get_data(as_text=True)
     assert 'data-serverless="1"' in home_html
+
+    # Static CSS route also passes host guard on Vercel
+    assert (
+        client.get('/static/css/phase2.css', headers={'Host': 'webshield-demo.vercel.app'}).status_code
+        == 200
+    )
 
     # Evil host still blocked on Vercel mode
     assert client.get('/', headers={'Host': 'evil.example'}).status_code == 400

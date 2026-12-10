@@ -52,7 +52,7 @@ WebShield is a lightweight, zero-cost, browser-based non-intrusive web applicati
 
 ## Deploying to Vercel
 
-WebShield includes [vercel.json](vercel.json) and [api/index.py](api/index.py) for serverless deployment:
+WebShield uses Vercel zero-config Flask detection via [app.py](app.py) and [vercel.json](vercel.json):
 
 1. Push this repository to GitHub.
 2. In the Vercel Dashboard, click **Add New... -> Project**, import your repository, and click **Deploy**.

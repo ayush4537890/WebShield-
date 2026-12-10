@@ -254,7 +254,7 @@ WebShield audits any web app regardless of backend technology. Each fix pack off
 - [test_history.py](file:///e:/websheild/tests/test_history.py) — Pagination, literal `%`/`_` LIKE escaping, stats, cascade delete, `msg` whitelist, migration of [phase1.db](file:///e:/websheild/tests/fixtures/phase1.db).
 - [test_security_p2.py](file:///e:/websheild/tests/test_security_p2.py) — `Host` allowlist, same-origin POST guard, non-demo headers, zero `Set-Cookie`, `DEBUG` default `False`, styled `500` handler.
 - [test_e2e_phase2.py](file:///e:/websheild/tests/test_e2e_phase2.py) — Live SSE, reports, history, failure paths, and no-JS `POST /scan` fallback.
-- [test_vercel_compat.py](file:///e:/websheild/tests/test_vercel_compat.py) — `vercel.json` manifest, `api/index.py` WSGI export, `IS_VERCEL` `/tmp` DB & `ALLOW_LOCALHOST` defaults, `.vercel.app` host guard, and `ProxyFix`.
+- [test_vercel_compat.py](file:///e:/websheild/tests/test_vercel_compat.py) — `vercel.json` zero-config Flask setup (`app.py`), static asset serving, `IS_VERCEL` `/tmp` DB & `ALLOW_LOCALHOST` defaults, `.vercel.app` host guard, and `ProxyFix`.
 
 ### Run Tests & Launch WebShield (Windows PowerShell)
 ```powershell
