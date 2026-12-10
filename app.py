@@ -127,11 +127,14 @@ def _is_same_origin_post() -> bool:
         request_hosts = {
             _extract_host_hostname(request.host),
             _extract_host_hostname(request.headers.get('X-Forwarded-Host', '')),
+            _extract_host_hostname(request.headers.get('X-Vercel-Deployment-Url', '')),
             _extract_host_hostname(str(orig_env.get('HTTP_HOST') or '')),
+            *(config.ALLOWED_HOSTNAMES - {'127.0.0.1', 'localhost'}),
         }
         request_hosts.discard('')
-        if orig_host and orig_host in request_hosts and _is_allowed_hostname(orig_host):
-            return True
+        if orig_host and _is_allowed_hostname(orig_host):
+            if orig_host in request_hosts or sec_fetch == 'same-origin':
+                return True
 
     return False
 

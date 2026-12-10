@@ -130,7 +130,32 @@ def test_vercel_mode_host_guard_proxyfix_and_form_flag(temp_db, monkeypatch):
     assert no_proto_post.status_code == 400
     assert 'Target Rejected' in no_proto_post.get_data(as_text=True)
 
-    # Cross-site .vercel.app and downgraded http:// origins are still rejected 403
+    # Internal Fluid Compute Host: 127.0.0.1 still allows verified Vercel origin (env or Sec-Fetch-Site)
+    fluid_post = client.post(
+        '/scan',
+        data={'target_url': '', 'authorized': 'on'},
+        headers={
+            'Host': '127.0.0.1:8000',
+            'Origin': 'https://webshield-sec.vercel.app',
+            'Sec-Fetch-Site': 'same-origin',
+        },
+    )
+    assert fluid_post.status_code == 400
+    assert 'Target Rejected' in fluid_post.get_data(as_text=True)
+
+    # Cross-site .vercel.app, Sec-Fetch-Site: cross-site, and evil Origin remain rejected 403
+    assert (
+        client.post(
+            '/scan',
+            data={'target_url': '', 'authorized': 'on'},
+            headers={
+                'Host': '127.0.0.1:8000',
+                'Origin': 'https://evil.example',
+                'Sec-Fetch-Site': 'same-origin',
+            },
+        ).status_code
+        == 403
+    )
     assert (
         client.post(
             '/scan',

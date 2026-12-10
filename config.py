@@ -4,7 +4,10 @@ import os
 import urllib.parse
 
 # Deployment environment detection (local default vs Vercel serverless)
-IS_VERCEL = os.environ.get('VERCEL', '').strip().lower() in {'1', 'true', 'yes'}
+IS_VERCEL = (
+    os.environ.get('VERCEL', '').strip().lower() in {'1', 'true', 'yes'}
+    or bool(os.environ.get('VERCEL_ENV') or os.environ.get('VERCEL_URL'))
+)
 SERVERLESS_MODE = IS_VERCEL or (
     os.environ.get('WEBSHIELD_SERVERLESS', '').strip().lower() in {'1', 'true', 'yes'}
 )
