@@ -1,9 +1,9 @@
-/* WebShield v2.0 — Progressive Live SSE Audit Console */
+/* WebShield v2.0 — Progressive Live SSE & Single-Request Streaming Console */
 
 (function () {
   'use strict';
 
-  if (typeof window.fetch !== 'function' || typeof window.EventSource !== 'function') {
+  if (typeof window.fetch !== 'function') {
     return;
   }
 
@@ -28,7 +28,14 @@
     return;
   }
 
-  if (scanForm.dataset.serverless === '1') {
+  const isServerless = scanForm.dataset.serverless === '1';
+  const canStreamFetch =
+    typeof window.ReadableStream === 'function' && typeof window.TextDecoder === 'function';
+
+  if (isServerless && !canStreamFetch) {
+    return;
+  }
+  if (!isServerless && typeof window.EventSource !== 'function') {
     return;
   }
 
@@ -226,32 +233,48 @@
     }
   }
 
-  function connectStream(streamUrl) {
-    const source = new window.EventSource(streamUrl);
-    activeSource = source;
+  function handleConnectionDrop() {
+    stopTimersAndSource();
+    resetSubmitButton();
+    if (statusTag) {
+      statusTag.textContent = '[FAILED]';
+      statusTag.className = 'pill-tag pill-tag--fail';
+    }
+    appendLog('warn', 'connection lost before stream completed; check history for saved scan.');
+    showBannerError(
+      '> connection lost — the scan may still finish and save.',
+      'view history',
+      null,
+      '/history'
+    );
+  }
 
-    source.addEventListener('scan_started', function (evt) {
-      const data = JSON.parse(evt.data);
+  function handleLiveEvent(eventName, data) {
+    if (!data || eventName === 'ping') {
+      return;
+    }
+
+    if (eventName === 'scan_started') {
       if (Array.isArray(data.modules) && data.modules.length > 0) {
         totalCount = data.modules.length;
       }
       appendLog('info', 'audit session started for ' + (data.target_url || 'target'));
       updateCounter();
-    });
+      return;
+    }
 
-    source.addEventListener('module_started', function (evt) {
-      const data = JSON.parse(evt.data);
+    if (eventName === 'module_started') {
       updateSegment(data.module_id, 'running', 'running');
       appendLog('info', 'starting check ' + data.index + '/' + data.total + ': ' + data.module_name);
-    });
+      return;
+    }
 
-    source.addEventListener('log', function (evt) {
-      const data = JSON.parse(evt.data);
+    if (eventName === 'log') {
       appendLog(data.level || 'info', data.message || '');
-    });
+      return;
+    }
 
-    source.addEventListener('module_finished', function (evt) {
-      const data = JSON.parse(evt.data);
+    if (eventName === 'module_finished') {
       completedCount = Math.max(completedCount, Number(data.index || 0));
       requestsUsed = Number(data.requests_used || requestsUsed);
       const status = String(data.status || 'INFO').toUpperCase();
@@ -263,10 +286,10 @@
           'Check ' + data.index + ' of ' + data.total + ' finished: ' +
           data.module_id.replace(/_/g, ' ') + ', ' + status.toLowerCase();
       }
-    });
+      return;
+    }
 
-    source.addEventListener('scan_finished', function (evt) {
-      const data = JSON.parse(evt.data);
+    if (eventName === 'scan_finished') {
       terminalReached = true;
       requestsUsed = Number(data.requests_used || requestsUsed);
       stopTimersAndSource();
@@ -303,10 +326,10 @@
           window.location.assign(data.result_url);
         }, 800);
       }
-    });
+      return;
+    }
 
-    source.addEventListener('scan_error', function (evt) {
-      const data = JSON.parse(evt.data);
+    if (eventName === 'scan_error') {
       terminalReached = true;
       stopTimersAndSource();
       resetSubmitButton();
@@ -322,6 +345,24 @@
         liveConsole.hidden = true;
         targetInput.focus();
       });
+    }
+  }
+
+  function connectStream(streamUrl) {
+    const source = new window.EventSource(streamUrl);
+    activeSource = source;
+
+    [
+      'scan_started',
+      'module_started',
+      'log',
+      'module_finished',
+      'scan_finished',
+      'scan_error',
+    ].forEach(function (evName) {
+      source.addEventListener(evName, function (evt) {
+        handleLiveEvent(evName, JSON.parse(evt.data));
+      });
     });
 
     source.onerror = function () {
@@ -332,21 +373,94 @@
         return;
       }
       if (source.readyState === window.EventSource.CLOSED) {
-        stopTimersAndSource();
-        resetSubmitButton();
-        if (statusTag) {
-          statusTag.textContent = '[FAILED]';
-          statusTag.className = 'pill-tag pill-tag--fail';
-        }
-        appendLog('warn', 'connection lost before stream completed; check history for saved scan.');
-        showBannerError(
-          '> connection lost — the background scan may still finish and save.',
-          'view history',
-          null,
-          '/history'
-        );
+        handleConnectionDrop();
       }
     };
+  }
+
+  function runSingleRequestStream(rawUrl) {
+    resetConsole(rawUrl);
+    appendLog('info', 'connecting to WebShield live audit stream...');
+    if (submitBtn) {
+      submitBtn.textContent = 'running live checks...';
+    }
+
+    window
+      .fetch('/scan/stream', {
+        method: 'POST',
+        body: new window.FormData(scanForm),
+      })
+      .then(function (resp) {
+        if (!resp.ok) {
+          return resp
+            .json()
+            .catch(function () {
+              return { error: 'Audit request rejected (HTTP ' + resp.status + ').' };
+            })
+            .then(function (errBody) {
+              stopTimersAndSource();
+              liveConsole.hidden = true;
+              resetSubmitButton();
+              setFeedback('> error: ' + ((errBody && errBody.error) || 'unable to start scan.'));
+            });
+        }
+
+        if (!resp.body || typeof resp.body.getReader !== 'function') {
+          handleConnectionDrop();
+          return null;
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new window.TextDecoder();
+        let buffer = '';
+
+        function pump() {
+          return reader.read().then(function (chunk) {
+            if (chunk.value) {
+              buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() || '';
+              lines.forEach(function (line) {
+                const trimmed = line.trim();
+                if (!trimmed) {
+                  return;
+                }
+                try {
+                  const parsed = JSON.parse(trimmed);
+                  handleLiveEvent(parsed.event, parsed.data);
+                } catch (_) {
+                  // Ignore partial or malformed keepalive lines
+                }
+              });
+            }
+
+            if (chunk.done) {
+              const tail = buffer.trim();
+              if (tail) {
+                try {
+                  const parsedTail = JSON.parse(tail);
+                  handleLiveEvent(parsedTail.event, parsedTail.data);
+                } catch (_) {
+                  // Ignore trailing noise
+                }
+              }
+              if (!terminalReached) {
+                handleConnectionDrop();
+              }
+              return null;
+            }
+
+            return pump();
+          });
+        }
+
+        return pump();
+      })
+      .catch(function () {
+        if (!terminalReached) {
+          handleConnectionDrop();
+        }
+      });
   }
 
   scanForm.addEventListener('submit', function (event) {
@@ -373,6 +487,11 @@
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'starting live audit...';
+    }
+
+    if (isServerless) {
+      runSingleRequestStream(rawUrl);
+      return;
     }
 
     window

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
+import queue
+import threading
 import urllib.parse
 from typing import Any
 
@@ -30,6 +33,7 @@ from reports.json_report import generate_json_report
 from reports.model import build_results_view, sanitize_download_filename
 from reports.pdf_report import generate_pdf_report
 from scanner import controller, load_concepts, load_knowledge
+from scanner.events import EVENT_SCAN_ERROR, TERMINAL_EVENTS
 from scanner.jobs import iter_sse_stream, job_manager
 from scanner.validator import validate_target_url
 
@@ -141,6 +145,14 @@ def _is_same_origin_post() -> bool:
                 return True
 
     return False
+
+
+def _parse_scan_payload() -> tuple[str, Any]:
+    """Extract target_url and authorized flag from JSON or form POST payload."""
+    if request.is_json:
+        payload = request.get_json(silent=True) or {}
+        return str(payload.get('target_url') or '').strip(), payload.get('authorized')
+    return (request.form.get('target_url') or '').strip(), request.form.get('authorized')
 
 
 def _validate_scan_submission(
@@ -365,13 +377,7 @@ def create_app(database_path: str | None = None) -> Flask:
                 403,
             )
 
-        if request.is_json:
-            payload = request.get_json(silent=True) or {}
-            target_url = str(payload.get('target_url') or '').strip()
-            authorized_raw = payload.get('authorized')
-        else:
-            target_url = (request.form.get('target_url') or '').strip()
-            authorized_raw = request.form.get('authorized')
+        target_url, authorized_raw = _parse_scan_payload()
 
         ok, normalized_url, err_msg = _validate_scan_submission(target_url, authorized_raw)
         if not ok:
@@ -424,6 +430,74 @@ def create_app(database_path: str | None = None) -> Flask:
             stream_with_context(iter_sse_stream(job, last_event_id=last_event_id)),
             mimetype='text/event-stream',
             headers=headers,
+        )
+
+    @flask_app.route('/scan/stream', methods=['POST'])
+    def stream_single_request_scan():
+        """Run and stream scan progress within one HTTP request (serverless-compatible)."""
+        if not _is_same_origin_post():
+            return (
+                jsonify({'ok': False, 'error': 'Cross-origin requests are not allowed.'}),
+                403,
+            )
+
+        target_url, authorized_raw = _parse_scan_payload()
+        ok, normalized_url, err_msg = _validate_scan_submission(target_url, authorized_raw)
+        if not ok:
+            return jsonify({'ok': False, 'error': err_msg}), 400
+
+        db_path_val = _db_path()
+        allow_local = config.ALLOW_LOCALHOST
+        event_queue: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
+
+        def _progress(ev_name: str, ev_data: dict[str, Any]) -> None:
+            event_queue.put((ev_name, ev_data))
+
+        def _worker() -> None:
+            try:
+                controller.run_scan(
+                    normalized_url,
+                    allow_localhost=allow_local,
+                    db_path=db_path_val,
+                    progress=_progress,
+                )
+            except controller.ScanExecutionError as exc:
+                _progress(EVENT_SCAN_ERROR, {'code': 'SCAN_FAILED', 'message': str(exc)})
+            except Exception:
+                logger.exception('Unexpected error in /scan/stream for %s', normalized_url)
+                _progress(
+                    EVENT_SCAN_ERROR,
+                    {
+                        'code': 'INTERNAL_ERROR',
+                        'message': 'An unexpected error occurred while running the audit.',
+                    },
+                )
+            finally:
+                event_queue.put(None)
+
+        def _generate():
+            worker = threading.Thread(target=_worker, daemon=True)
+            worker.start()
+            while True:
+                try:
+                    item = event_queue.get(timeout=config.SSE_HEARTBEAT_SECONDS)
+                except queue.Empty:
+                    yield '{"event":"ping","data":{}}\n'
+                    continue
+                if item is None:
+                    break
+                ev_name, ev_data = item
+                yield json.dumps({'event': ev_name, 'data': ev_data}) + '\n'
+                if ev_name in TERMINAL_EVENTS:
+                    break
+
+        return Response(
+            stream_with_context(_generate()),
+            mimetype='application/x-ndjson',
+            headers={
+                'Cache-Control': 'no-cache, no-store, no-transform',
+                'X-Accel-Buffering': 'no',
+            },
         )
 
     @flask_app.route('/results/<int:scan_id>', methods=['GET'])

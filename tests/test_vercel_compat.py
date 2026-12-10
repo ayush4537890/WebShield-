@@ -178,3 +178,49 @@ def test_vercel_mode_host_guard_proxyfix_and_form_flag(temp_db, monkeypatch):
         ).status_code
         == 403
     )
+
+
+def test_single_request_scan_stream_ndjson(live_server):
+    import requests as req_lib
+
+    # Cross-origin blocked 403 JSON
+    bad_origin = req_lib.post(
+        f'{live_server}/scan/stream',
+        data={'target_url': f'{live_server}/demo-weak', 'authorized': 'on'},
+        headers={'Origin': 'https://evil.example'},
+        timeout=10,
+    )
+    assert bad_origin.status_code == 403
+
+    # Missing authorization blocked 400 JSON
+    no_auth = req_lib.post(
+        f'{live_server}/scan/stream',
+        data={'target_url': f'{live_server}/demo-weak'},
+        timeout=10,
+    )
+    assert no_auth.status_code == 400
+
+    # Valid stream yields scan_started, 7 module_started/finished pairs, and scan_finished
+    resp = req_lib.post(
+        f'{live_server}/scan/stream',
+        data={'target_url': f'{live_server}/demo-weak', 'authorized': 'on'},
+        stream=True,
+        timeout=20,
+    )
+    assert resp.status_code == 200
+    assert 'application/x-ndjson' in resp.headers.get('Content-Type', '')
+
+    events = []
+    for raw_line in resp.iter_lines(decode_unicode=True):
+        if raw_line:
+            events.append(json.loads(raw_line))
+
+    names = [ev['event'] for ev in events]
+    assert 'scan_started' in names
+    assert names.count('module_started') == 7
+    assert names.count('module_finished') == 7
+    assert names[-1] == 'scan_finished'
+    final_data = events[-1]['data']
+    assert final_data['grade'] == 'F'
+    assert final_data['result_url'].startswith('/results/')
+
