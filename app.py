@@ -102,8 +102,12 @@ def _is_same_origin_post() -> bool:
         return True
 
     cleaned_origin = origin.strip()
-    if not cleaned_origin or cleaned_origin.lower() == 'null':
+    if not cleaned_origin:
         return False
+    if cleaned_origin.lower() == 'null':
+        # Browsers with Referrer-Policy: no-referrer send Origin: null alongside
+        # Sec-Fetch-Site: same-origin on same-origin HTML <form method="POST"> submissions.
+        return sec_fetch == 'same-origin'
 
     try:
         orig_parsed = urllib.parse.urlsplit(cleaned_origin)

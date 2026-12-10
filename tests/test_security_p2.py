@@ -40,13 +40,28 @@ def test_same_origin_post_guard(temp_db):
     )
     assert r1.status_code == 403
 
-    # Origin: null rejected 403
+    # Origin: null without Sec-Fetch-Site: same-origin rejected 403
     r2 = client.post(
         '/scan',
         data={'target_url': 'http://127.0.0.1:5000/demo-weak', 'authorized': 'on'},
         headers={'Host': '127.0.0.1:5000', 'Origin': 'null'},
     )
     assert r2.status_code == 403
+
+    # Origin: null with Sec-Fetch-Site: cross-site rejected 403
+    r2_cross = client.post(
+        '/scan',
+        data={'target_url': 'http://127.0.0.1:5000/demo-weak', 'authorized': 'on'},
+        headers={'Host': '127.0.0.1:5000', 'Origin': 'null', 'Sec-Fetch-Site': 'cross-site'},
+    )
+    assert r2_cross.status_code == 403
+
+    # Browser Referrer-Policy: no-referrer same-origin form POST sends Origin: null + Sec-Fetch-Site: same-origin
+    r2_same = client.post(
+        '/history/9999/delete',
+        headers={'Host': '127.0.0.1:5000', 'Origin': 'null', 'Sec-Fetch-Site': 'same-origin'},
+    )
+    assert r2_same.status_code == 303
 
     # Sec-Fetch-Site: cross-site rejected 403
     r3 = client.post(
