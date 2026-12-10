@@ -6,6 +6,8 @@ import re
 from typing import Any
 
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget
 
 MODULE_ID = '06_version_disclosure'
@@ -23,6 +25,8 @@ def run_audit(
     target_url: str,  # noqa: ARG001 - consistent module interface
     initial_response: Any,
     budget: RequestBudget,  # noqa: ARG001 - consistent module interface
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Inspect Server, X-Powered-By, X-AspNet-Version, and X-Generator banners."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -33,6 +37,8 @@ def run_audit(
     raw_headers = dict(getattr(initial_response, 'headers', {}) or {})
     headers = {str(k).lower(): str(v).strip() for k, v in raw_headers.items()}
 
+    emit_log(log, 'info', 'Inspecting Server, X-Powered-By, and runtime generator banners')
+
     server_val = headers.get('server', '')
     x_powered_by = headers.get('x-powered-by', '')
     x_aspnet = headers.get('x-aspnet-version', '')
@@ -40,6 +46,7 @@ def run_audit(
 
     disclosed: list[str] = []
     findings: list[str] = []
+    issue_keys: list[str] = []
 
     server_leaks_version = False
     if server_val:
@@ -48,6 +55,7 @@ def run_audit(
         if has_ver or has_known_stack:
             server_leaks_version = True
             disclosed.append('Server')
+            issue_keys.append('banner_server')
             findings.append(f'Server header discloses exact software/version banner: "{server_val}".')
         else:
             findings.append(f'Server header "{server_val}" is generic and hides software version numbers.')
@@ -58,14 +66,17 @@ def run_audit(
     if x_powered_by:
         x_powered_leaked = True
         disclosed.append('X-Powered-By')
+        issue_keys.append('banner_framework')
         findings.append(f'X-Powered-By header exposes backend technology: "{x_powered_by}".')
 
     if x_aspnet:
         disclosed.append('X-AspNet-Version')
+        issue_keys.append('banner_framework')
         findings.append(f'X-AspNet-Version header exposes runtime version: "{x_aspnet}".')
 
     if x_generator:
         disclosed.append('X-Generator')
+        issue_keys.append('banner_framework')
         findings.append(f'X-Generator header exposes platform banner: "{x_generator}".')
 
     if server_leaks_version and x_powered_leaked:
@@ -74,18 +85,21 @@ def run_audit(
         deduction = 10
         summary = 'Both Server version and X-Powered-By framework banners are disclosed.'
         remediation = default_remediation
+        emit_log(log, 'warn', 'Detected both Server version and X-Powered-By banner leaks')
     elif disclosed:
         status = 'WARN'
         severity = 'Low'
         deduction = 5
         summary = f'Technology or version banner disclosed via {", ".join(disclosed)}.'
         remediation = default_remediation
+        emit_log(log, 'warn', f'Banner disclosure detected in {", ".join(disclosed)}')
     else:
         status = 'PASS'
         severity = 'Info'
         deduction = 0
         summary = 'No detailed server version or backend framework banners are disclosed.'
         remediation = []
+        emit_log(log, 'info', 'No server version numbers or framework headers disclosed')
 
     return build_result(
         module_id=MODULE_ID,
@@ -106,5 +120,6 @@ def run_audit(
             },
             'disclosed_headers': disclosed,
             'server_leaks_version': server_leaks_version,
+            'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
         },
     )

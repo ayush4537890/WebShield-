@@ -1,119 +1,322 @@
 {% extends "base.html" %}
+{% from "_partials/concept_panel.html" import concept_panel %}
+{% from "_partials/fix_pack.html" import fix_pack %}
 
-{% block title %}Audit Report (Grade {{ scan.grade }}) — WebShield v1.0{% endblock %}
+{% block title %}Audit Report (Grade {{ scan.grade }}) — WebShield v2.0{% endblock %}
 
 {% block content %}
-<section aria-labelledby="summary-heading">
-  <div class="terminal-card">
-    <div class="terminal-card__bar">
-      <span id="summary-heading" class="terminal-card__title">
-        <span class="prompt-arrow">&gt;</span>summary/audit_grade
-      </span>
-      <span class="pill-tag">SCAN #{{ scan.id }}</span>
-    </div>
-    <div class="terminal-card__body">
-      <div class="summary-grid">
-        <div class="grade-badge grade-badge--{{ scan.grade }}" aria-label="Audit grade {{ scan.grade }}">
-          <span class="grade-badge__letter">{{ scan.grade }}</span>
-          <span class="grade-badge__label">GRADE</span>
-        </div>
-
-        <div>
-          <div class="score-row">
-            <span class="score-row__value">{{ scan.score }}/100</span>
-            <span class="pill-tag {% if scan.score >= 90 %}pill-tag--pass{% elif scan.score >= 60 %}pill-tag--warn{% else %}pill-tag--fail{% endif %}">
-              {% if scan.score >= 90 %}HARDENED{% elif scan.score >= 70 %}MODERATE RISK{% else %}EXPOSED{% endif %}
-            </span>
-          </div>
-
-          <div
-            class="progress-track"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow="{{ scan.score }}"
-            aria-label="Security score {{ scan.score }} out of 100"
-          >
-            <div
-              class="progress-fill {% if scan.score < 60 %}progress-fill--fail{% elif scan.score < 80 %}progress-fill--warn{% endif %}"
-              style="width: {{ scan.score }}%;"
-            ></div>
-          </div>
-
-          <div class="meta-grid">
-            <div class="meta-item">
-              <span class="meta-item__key">target_url</span>
-              <span class="meta-item__val">{{ scan.target_url }}</span>
-            </div>
-            <div class="meta-item">
-              <span class="meta-item__key">completed_at</span>
-              <span class="meta-item__val">{{ scan.created_at }}</span>
-            </div>
-          </div>
-
-          <div class="counters-row">
-            <span class="counter-chip pill-tag--pass">PASS: {{ scan.summary_counts.pass }}</span>
-            <span class="counter-chip pill-tag--warn">WARN: {{ scan.summary_counts.warn }}</span>
-            <span class="counter-chip pill-tag--fail">FAIL: {{ scan.summary_counts.fail }}</span>
-            <span class="counter-chip">TOTAL DEDUCTION: -{{ scan.summary_counts.total_deduction }} pts</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="results-stack" aria-label="Detailed module audit findings">
-  {% for item in scan.results %}
-  <article class="terminal-card">
-    <div class="terminal-card__bar">
-      <span class="terminal-card__title">
-        <span class="prompt-arrow">&gt;</span>audit/{{ item.module_id }} &mdash; {{ item.module_name }}
-      </span>
-      <div class="audit-card__meta">
-        <span class="pill-tag">{{ item.owasp_category }}</span>
-        <span class="pill-tag">
-          {{ item.severity }} ({% if item.score_deduction > 0 %}-{{ item.score_deduction }}{% else %}0{% endif %} pts)
+<div class="results-page">
+  {# 1. EXECUTIVE SUMMARY & 5-SECOND SCORECARD #}
+  <section aria-labelledby="summary-heading">
+    <div class="terminal-card">
+      <div class="terminal-card__bar">
+        <span id="summary-heading" class="terminal-card__title">
+          <span class="prompt-arrow">&gt;</span>summary/audit_grade
         </span>
-        <span class="pill-tag pill-tag--{{ item.status|lower }}">[{{ item.status }}]</span>
+        <span class="pill-tag">SCAN #{{ scan.id }}</span>
+      </div>
+      <div class="terminal-card__body">
+        <div class="summary-grid">
+          <div class="grade-badge grade-badge--{{ scan.grade }}" aria-label="Audit grade {{ scan.grade }}">
+            <span class="grade-badge__letter">{{ scan.grade }}</span>
+            <span class="grade-badge__label">GRADE</span>
+          </div>
+
+          <div>
+            <div class="score-row">
+              <span class="score-row__value">{{ scan.score }}/100</span>
+              <span class="pill-tag {% if scan.score >= 90 %}pill-tag--pass{% elif scan.score >= 60 %}pill-tag--warn{% else %}pill-tag--fail{% endif %}">
+                {% if scan.score >= 90 %}HARDENED{% elif scan.score >= 70 %}MODERATE RISK{% else %}EXPOSED{% endif %}
+              </span>
+            </div>
+
+            <div
+              class="progress-track"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="{{ scan.score }}"
+              aria-label="Security score {{ scan.score }} out of 100"
+            >
+              <div
+                class="progress-fill {% if scan.score < 60 %}progress-fill--fail{% elif scan.score < 80 %}progress-fill--warn{% endif %}"
+                style="width: {{ scan.score }}%;"
+              ></div>
+            </div>
+
+            <div class="meta-grid">
+              <div class="meta-item">
+                <span class="meta-item__key">target_url</span>
+                <span class="meta-item__val">{{ scan.target_url }}</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-item__key">completed_at</span>
+                <span class="meta-item__val">{{ scan.created_at }}</span>
+              </div>
+            </div>
+
+            <div class="counters-row">
+              <span class="counter-chip pill-tag--pass">PASS: {{ scan.summary_counts.pass }}</span>
+              <span class="counter-chip pill-tag--warn">WARN: {{ scan.summary_counts.warn }}</span>
+              <span class="counter-chip pill-tag--fail">FAIL: {{ scan.summary_counts.fail }}</span>
+              <span class="counter-chip">TOTAL DEDUCTION: -{{ scan.summary_counts.total_deduction }} pts</span>
+            </div>
+
+            <div class="report-downloads">
+              <span class="report-downloads__label">&gt; export:</span>
+              <a class="btn btn--secondary" href="{{ url_for('download_report_pdf', scan_id=scan.id) }}">download pdf</a>
+              <a class="btn btn--secondary" href="{{ url_for('download_report_html', scan_id=scan.id) }}">download html</a>
+              <a class="btn btn--secondary" href="{{ url_for('download_report_json', scan_id=scan.id) }}">download json</a>
+              <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">history</a>
+            </div>
+          </div>
+        </div>
+
+        {% if top_priorities %}
+        <div class="priorities-box">
+          <div class="priorities-box__title">&gt; top priorities to fix first</div>
+          <ol class="priorities-list">
+            {% for p in top_priorities %}
+            <li>
+              <a class="priorities-link" href="#card-{{ p.module_id }}">
+                <span class="pill-tag pill-tag--{{ 'fail' if p.severity == 'High' else 'warn' }}">{{ p.severity }} (-{{ p.score_deduction }} pts)</span>
+                <strong>{{ p.action }}</strong>
+                <span class="priorities-mod">({{ p.module_name }})</span>
+              </a>
+            </li>
+            {% endfor %}
+          </ol>
+        </div>
+        {% endif %}
+
+        <div class="scorecard-wrap" aria-label="7-check executive scorecard">
+          <table class="scorecard-table">
+            <thead>
+              <tr>
+                <th>check</th>
+                <th>owasp</th>
+                <th>status</th>
+                <th>impact</th>
+                <th>verdict</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in scan.results %}
+              <tr>
+                <td data-label="check">
+                  <a class="scorecard-link" href="#card-{{ item.module_id }}">
+                    {{ item.module_id[:2] }} &middot; {{ item.module_name }}
+                  </a>
+                </td>
+                <td data-label="owasp">
+                  <span class="scorecard-owasp" title="{{ item.owasp_category }}">{{ item.short_owasp }}</span>
+                </td>
+                <td data-label="status">
+                  <span class="pill-tag pill-tag--{{ item.status|lower }}">[{{ item.status }}]</span>
+                </td>
+                <td data-label="impact" class="scorecard-impact">
+                  {% if item.score_deduction > 0 %}-{{ item.score_deduction }} pts{% else %}0 pts{% endif %}
+                </td>
+                <td data-label="verdict" class="scorecard-verdict">{{ item.summary }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
+  </section>
 
-    <div class="terminal-card__body">
-      <p class="audit-card__summary">{{ item.summary }}</p>
-
-      {% if item.findings %}
-      <div class="audit-block-title">observations</div>
-      <ul class="findings-list">
-        {% for finding in item.findings %}
-        <li>{{ finding }}</li>
-        {% endfor %}
-      </ul>
-      {% endif %}
-
-      {% if item.heuristic_note %}
-      <div class="heuristic-banner" role="note">
-        <strong>[HEURISTIC DISCLAIMER]</strong> {{ item.heuristic_note }}
+  {# 2. SINGLE GLOBAL CONTROLS BAR (FILTER + STACK SELECTOR + 1-LINE GUIDE) #}
+  <section id="results-controls" class="controls-bar terminal-card" aria-label="Results view and target stack controls">
+    <div class="controls-bar__row">
+      <div class="controls-group">
+        <span class="controls-label">&gt; view:</span>
+        <button id="filter-all-btn" class="ctrl-pill is-active" type="button" data-filter-mode="all">
+          All Checks ({{ scan.results|length }})
+        </button>
+        {% set issue_count = (scan.summary_counts.fail + scan.summary_counts.warn) %}
+        <button id="filter-issues-btn" class="ctrl-pill" type="button" data-filter-mode="issues">
+          Issues Only ({{ issue_count }})
+        </button>
       </div>
-      {% endif %}
 
-      {% if item.remediation %}
-      <div class="remediation-box">
-        <div class="remediation-box__title">&gt; remediation</div>
-        <ul class="remediation-list">
-          {% for step in item.remediation %}
-          <li>{{ step }}</li>
+      <div class="controls-group">
+        <span class="controls-label">&gt; your stack:</span>
+        <div class="global-stack-pills" role="group" aria-label="Choose your server or framework stack">
+          {% for stack in stacks %}
+          <button
+            class="ctrl-pill"
+            type="button"
+            data-global-stack="{{ stack }}"
+          >
+            {{ stack_labels.get(stack, stack) }}
+          </button>
           {% endfor %}
-        </ul>
+        </div>
+      </div>
+    </div>
+    <p id="global-stack-tip" class="controls-bar__tip" data-stack-guides="{{ stack_guide|tojson|forceescape }}">
+      Pick the <strong>1 stack</strong> your website uses (Nginx/Apache for proxies; Express.js/Flask for app code).
+    </p>
+  </section>
+
+  <div id="copy-live-region" class="sr-only" aria-live="polite"></div>
+
+  {# 3. DECLUTTERED MODULE CARDS (ISSUES FIRST, PASSING COMPACT, INNER TABS) #}
+  <section class="results-stack" aria-label="Detailed module audit findings">
+    {% set ns = namespace(opened_first_fix=false) %}
+    {% for item in ordered_cards %}
+    {% set open_fix = false %}
+    {% if item.fix_items and not ns.opened_first_fix %}
+      {% set open_fix = true %}
+      {% set ns.opened_first_fix = true %}
+    {% endif %}
+    {% set is_passing = (item.status == 'PASS') %}
+
+    <article
+      id="card-{{ item.module_id }}"
+      class="terminal-card audit-card audit-card--{{ item.status|lower }}"
+      data-audit-status="{{ item.status }}"
+    >
+      <div class="terminal-card__bar">
+        <span class="terminal-card__title">
+          <span class="prompt-arrow">&gt;</span>audit/{{ item.module_id }} &mdash; {{ item.module_name }}
+        </span>
+        <div class="audit-card__meta">
+          <span class="pill-tag" title="{{ item.owasp_category }}">{{ item.short_owasp }}</span>
+          <span class="pill-tag">
+            {{ item.severity }} ({% if item.score_deduction > 0 %}-{{ item.score_deduction }}{% else %}0{% endif %} pts)
+          </span>
+          <span class="pill-tag pill-tag--{{ item.status|lower }}">[{{ item.status }}]</span>
+          {% if is_passing %}
+          <button
+            class="mini-btn pass-toggle-btn"
+            type="button"
+            data-pass-toggle="card-{{ item.module_id }}"
+            aria-expanded="false"
+            hidden
+          >
+            [details]
+          </button>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if is_passing %}
+      <div class="pass-summary-strip" hidden>
+        <span class="pass-summary-strip__ok">[OK]</span>
+        <span>{{ item.summary }}</span>
       </div>
       {% endif %}
-    </div>
-  </article>
-  {% endfor %}
-</section>
 
-<div class="action-row" style="margin-top: 2rem;">
-  <a class="btn btn--primary" href="{{ url_for('index') }}">run another audit</a>
-  <a class="btn btn--secondary" href="{{ url_for('index') }}#demo-actions">test offline demos</a>
+      <div class="terminal-card__body" data-card-body>
+        <div class="card-mode-tabs" role="tablist" aria-label="Sections for {{ item.module_name }}" hidden>
+          <button
+            class="card-mode-tab"
+            type="button"
+            role="tab"
+            data-card-tab="findings"
+            aria-selected="true"
+            tabindex="0"
+          >
+            Findings &amp; Action
+          </button>
+          {% if item.fix_items %}
+          <button
+            class="card-mode-tab"
+            type="button"
+            role="tab"
+            data-card-tab="fix"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Code Fix ({{ item.fix_items|length }})
+          </button>
+          {% endif %}
+          {% if item.concept %}
+          <button
+            class="card-mode-tab"
+            type="button"
+            role="tab"
+            data-card-tab="learn"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Learn Concept
+          </button>
+          {% endif %}
+        </div>
+
+        <div class="card-pane" data-card-pane="findings">
+          <p class="audit-card__summary">{{ item.summary }}</p>
+
+          {% if item.primary_findings %}
+          <div class="audit-block-title">what we found</div>
+          <ul class="scannable-list">
+            {% for f in item.primary_findings %}
+            <li class="scannable-item scannable-item--{{ f.tone }}">
+              <span class="scannable-dot scannable-dot--{{ f.tone }}" aria-hidden="true"></span>
+              <span class="scannable-text">
+                {% if f.lead %}<strong class="scannable-lead">{{ f.lead }}:</strong> {% endif %}{{ f.text }}
+              </span>
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+
+          {% if item.heuristic_note %}
+          <div class="heuristic-banner" role="note">
+            <strong>[HEURISTIC DISCLAIMER]</strong> {{ item.heuristic_note }}
+          </div>
+          {% endif %}
+
+          {% if item.remediation %}
+          <div class="action-steps">
+            <div class="audit-block-title">&gt; what to do</div>
+            <ul class="action-steps__list">
+              {% for step in item.remediation %}
+              <li>{{ step }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+
+          {% if item.meta_notes %}
+          <div class="audit-meta-footer">
+            <span class="audit-meta-footer__label">&gt; probe_notes:</span>
+            <span>{{ item.meta_notes|join(' · ') }}</span>
+          </div>
+          {% endif %}
+        </div>
+
+        {% if item.fix_items %}
+        <div class="card-pane" data-card-pane="fix">
+          {{ fix_pack(item.module_id, item.fix_items, stacks, stack_labels, item.merged_stack_snippets, stack_guide, open_by_default=open_fix) }}
+        </div>
+        {% endif %}
+
+        {% if item.concept %}
+        <div class="card-pane" data-card-pane="learn">
+          {{ concept_panel(item.module_id, item.concept) }}
+        </div>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+
+  <div class="action-row" style="margin-top: 2rem;">
+    <a class="btn btn--primary" href="{{ url_for('index') }}">run another audit</a>
+    <a class="btn btn--secondary" href="{{ url_for('index') }}#demo-actions">test offline demos</a>
+    <a class="btn btn--secondary" href="{{ url_for('download_report_pdf', scan_id=scan.id) }}">download pdf</a>
+    <a class="btn btn--secondary" href="{{ url_for('download_report_html', scan_id=scan.id) }}">download html</a>
+    <a class="btn btn--secondary" href="{{ url_for('download_report_json', scan_id=scan.id) }}">download json</a>
+    <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">history</a>
+  </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/fix_tabs.js') }}" defer></script>
 {% endblock %}

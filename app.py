@@ -1,14 +1,44 @@
-"""WebShield v1.0 Phase 1 Flask application and offline demo targets."""
+"""WebShield v2.0 Flask application, SSE streaming endpoints, reports, history, and offline demos."""
 
 from __future__ import annotations
 
-from flask import Flask, Response, make_response, redirect, render_template, request, url_for
+import logging
+import math
+import os
+import urllib.parse
+from typing import Any
+
+from flask import (
+    Flask,
+    Response,
+    jsonify,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    stream_with_context,
+    url_for,
+)
 from markupsafe import escape
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.serving import WSGIRequestHandler
 
 import config
 import db
-from scanner import controller, load_knowledge
+from reports.html_report import generate_html_report
+from reports.json_report import generate_json_report
+from reports.model import build_results_view, sanitize_download_filename
+from reports.pdf_report import generate_pdf_report
+from scanner import controller, load_concepts, load_knowledge
+from scanner.jobs import iter_sse_stream, job_manager
+from scanner.validator import validate_target_url
+
+logger = logging.getLogger(__name__)
+
+HISTORY_MESSAGES = {
+    'deleted': 'Scan record and all associated findings were permanently deleted.',
+    'not_found': 'The requested scan record could not be found.',
+}
 
 
 class WebShieldRequestHandler(WSGIRequestHandler):
@@ -27,11 +57,210 @@ class WebShieldRequestHandler(WSGIRequestHandler):
         super().send_header(keyword, value)
 
 
+def _is_demo_path(path: str | None) -> bool:
+    """Return True when the request targets /demo-weak or /demo-secure."""
+    p = path or '/'
+    return (
+        p == '/demo-weak'
+        or p.startswith('/demo-weak/')
+        or p == '/demo-secure'
+        or p.startswith('/demo-secure/')
+    )
+
+
+def _extract_host_hostname(host_header: str) -> str:
+    """Safely parse the hostname portion (port stripped) of an HTTP Host header."""
+    raw = (host_header or '').strip()
+    if not raw or '/' in raw or '@' in raw:
+        return ''
+    try:
+        parsed = urllib.parse.urlsplit(f'http://{raw}')
+        return (parsed.hostname or '').lower()
+    except ValueError:
+        return ''
+
+
+def _is_allowed_hostname(hostname: str) -> bool:
+    """Allow configured hostnames locally, plus Vercel preview/production domains on Vercel."""
+    if not hostname:
+        return False
+    if hostname in config.ALLOWED_HOSTNAMES:
+        return True
+    if config.IS_VERCEL and hostname.endswith('.vercel.app'):
+        return True
+    return False
+
+
+def _is_same_origin_post() -> bool:
+    """Validate Sec-Fetch-Site and Origin on state-changing non-demo POST requests."""
+    sec_fetch = (request.headers.get('Sec-Fetch-Site') or '').strip().lower()
+    if sec_fetch == 'cross-site':
+        return False
+
+    origin = request.headers.get('Origin')
+    if origin is None:
+        return True
+
+    cleaned_origin = origin.strip()
+    if not cleaned_origin or cleaned_origin.lower() == 'null':
+        return False
+
+    try:
+        orig_parsed = urllib.parse.urlsplit(cleaned_origin)
+    except ValueError:
+        return False
+
+    orig_scheme = orig_parsed.scheme.lower()
+    orig_netloc = orig_parsed.netloc.lower()
+    req_scheme = (request.scheme or 'http').lower()
+    req_netloc = (request.host or '').lower()
+    return orig_scheme == req_scheme and orig_netloc == req_netloc
+
+
+def _validate_scan_submission(
+    target_url: str,
+    authorized_raw: Any,
+) -> tuple[bool, str, str]:
+    """Shared validation for both /scan and /scan/start: auth gate -> URL syntax -> DNS/SSRF."""
+    if isinstance(authorized_raw, bool):
+        is_authorized = authorized_raw
+    else:
+        is_authorized = str(authorized_raw or '').strip().lower() in {'on', 'true', '1', 'yes'}
+
+    if not is_authorized:
+        return (
+            False,
+            '',
+            'You must confirm explicit authorization to test the target URL '
+            'before WebShield can send any audit requests.',
+        )
+
+    is_valid, normalized_url, err_msg = validate_target_url(
+        target_url,
+        allow_localhost=config.ALLOW_LOCALHOST,
+    )
+    if not is_valid:
+        return False, '', err_msg
+    return True, normalized_url, ''
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
 def create_app(database_path: str | None = None) -> Flask:
     """Application factory creating and configuring the WebShield Flask app."""
-    flask_app = Flask(__name__)
-    flask_app.config['DATABASE_PATH'] = database_path or config.DATABASE_PATH
-    db.init_db(db_path=flask_app.config['DATABASE_PATH'])
+    flask_app = Flask(
+        __name__,
+        template_folder=os.path.join(BASE_DIR, 'templates'),
+        static_folder=os.path.join(BASE_DIR, 'static'),
+    )
+    flask_app.config['DATABASE_PATH'] = database_path
+    if config.IS_VERCEL or os.environ.get('WEBSHIELD_TRUST_PROXY', '').strip().lower() in {'1', 'true', 'yes'}:
+        flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    db.init_db(db_path=database_path)
+
+    def _db_path() -> str | None:
+        return flask_app.config.get('DATABASE_PATH')
+
+    def _render_error(
+        title: str,
+        code: str,
+        message: str,
+        status_code: int,
+        target_url: str = '',
+    ) -> tuple[str, int]:
+        return (
+            render_template(
+                'error.html',
+                error_title=title,
+                error_code=code,
+                error_message=message,
+                target_url=target_url,
+            ),
+            status_code,
+        )
+
+    @flask_app.before_request
+    def _enforce_host_and_origin_guards():
+        if _is_demo_path(request.path):
+            return None
+
+        hostname = _extract_host_hostname(request.host)
+        if not _is_allowed_hostname(hostname):
+            return _render_error(
+                'Host Not Allowed',
+                'HOST_NOT_ALLOWED',
+                'This local WebShield instance only accepts requests for allowed local hostnames.',
+                400,
+            )
+        return None
+
+    @flask_app.after_request
+    def _apply_security_headers(resp: Response) -> Response:
+        if _is_demo_path(request.path):
+            return resp
+
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        resp.headers['X-Frame-Options'] = 'DENY'
+        resp.headers['Referrer-Policy'] = 'no-referrer'
+
+        if (
+            request.path == '/scan/start'
+            or request.path.startswith('/scan/stream/')
+            or (request.path.startswith('/scan/') and '/report.' in request.path)
+        ):
+            if request.path.startswith('/scan/stream/'):
+                resp.headers['Cache-Control'] = 'no-cache, no-store, no-transform'
+            else:
+                resp.headers['Cache-Control'] = 'no-store'
+
+        return resp
+
+    @flask_app.errorhandler(400)
+    def handle_400(err):  # noqa: ARG001
+        return _render_error(
+            'Bad Request',
+            'HTTP_400',
+            'The request could not be processed because required parameters were missing or invalid.',
+            400,
+        )
+
+    @flask_app.errorhandler(403)
+    def handle_403(err):  # noqa: ARG001
+        return _render_error(
+            'Forbidden Origin',
+            'HTTP_403',
+            'Cross-origin state-changing requests are blocked by WebShield origin protection.',
+            403,
+        )
+
+    @flask_app.errorhandler(404)
+    def handle_404(err):  # noqa: ARG001
+        return _render_error(
+            'Page Not Found',
+            'HTTP_404',
+            'The requested WebShield route or audit record does not exist.',
+            404,
+        )
+
+    @flask_app.errorhandler(405)
+    def handle_405(err):  # noqa: ARG001
+        return _render_error(
+            'Method Not Allowed',
+            'HTTP_405',
+            'The HTTP method used is not supported for this WebShield endpoint.',
+            405,
+        )
+
+    @flask_app.errorhandler(500)
+    def handle_500(err):
+        logger.exception('Unhandled server error: %s', err)
+        return _render_error(
+            'Internal Server Error',
+            'HTTP_500',
+            'WebShield encountered an unexpected internal error while processing your request.',
+            500,
+        )
 
     def _apply_demo_weak_headers(resp: Response) -> Response:
         resp.headers['Server'] = 'Apache/2.4.49 (DemoWeak)'
@@ -58,64 +287,267 @@ def create_app(database_path: str | None = None) -> Flask:
             {'module_id': mod_id, **modules[mod_id]}
             for mod_id in sorted(modules.keys())
         ]
-        return render_template('index.html', modules=ordered_modules)
+        prefill_target = (request.args.get('target') or '').strip()
+        return render_template(
+            'index.html',
+            modules=ordered_modules,
+            prefill_target=prefill_target,
+            serverless_mode=config.SERVERLESS_MODE,
+        )
 
     @flask_app.route('/scan', methods=['POST'])
     def run_audit_scan():
-        target_url = (request.form.get('target_url') or '').strip()
-        authorized_raw = (request.form.get('authorized') or '').strip().lower()
-        is_authorized = authorized_raw in {'on', 'true', '1', 'yes'}
-
-        if not is_authorized:
-            return (
-                render_template(
-                    'error.html',
-                    error_title='Authorization Required',
-                    error_code='AUTH_GATE_BLOCKED',
-                    error_message=(
-                        'You must confirm explicit authorization to test the target URL '
-                        'before WebShield can send any audit requests.'
-                    ),
-                    target_url=target_url,
-                ),
-                400,
+        if not _is_same_origin_post():
+            return _render_error(
+                'Cross-Origin Request Blocked',
+                'ORIGIN_CHECK_FAILED',
+                'Cross-origin POST requests to /scan are not permitted.',
+                403,
             )
+
+        target_url = (request.form.get('target_url') or '').strip()
+        authorized_raw = request.form.get('authorized')
+        ok, normalized_url, err_msg = _validate_scan_submission(target_url, authorized_raw)
+
+        if not ok:
+            code = 'AUTH_GATE_BLOCKED' if 'authorization' in err_msg.lower() else 'SCAN_BLOCKED_OR_FAILED'
+            title = 'Authorization Required' if code == 'AUTH_GATE_BLOCKED' else 'Audit Target Rejected or Unreachable'
+            return _render_error(title, code, err_msg, 400, target_url=target_url)
 
         try:
             scan_data = controller.run_scan(
-                target_url,
+                normalized_url,
                 allow_localhost=config.ALLOW_LOCALHOST,
-                db_path=flask_app.config['DATABASE_PATH'],
+                db_path=_db_path(),
             )
         except controller.ScanExecutionError as exc:
-            return (
-                render_template(
-                    'error.html',
-                    error_title='Audit Target Rejected or Unreachable',
-                    error_code='SCAN_BLOCKED_OR_FAILED',
-                    error_message=str(exc),
-                    target_url=target_url,
-                ),
+            return _render_error(
+                'Audit Target Rejected or Unreachable',
+                'SCAN_BLOCKED_OR_FAILED',
+                str(exc),
                 400,
+                target_url=target_url,
             )
 
         return redirect(url_for('scan_results', scan_id=scan_data['id']))
 
+    @flask_app.route('/scan/start', methods=['POST'])
+    def start_live_scan():
+        if not _is_same_origin_post():
+            return (
+                jsonify({'ok': False, 'error': 'Cross-origin requests are not allowed.'}),
+                403,
+            )
+
+        if request.is_json:
+            payload = request.get_json(silent=True) or {}
+            target_url = str(payload.get('target_url') or '').strip()
+            authorized_raw = payload.get('authorized')
+        else:
+            target_url = (request.form.get('target_url') or '').strip()
+            authorized_raw = request.form.get('authorized')
+
+        ok, normalized_url, err_msg = _validate_scan_submission(target_url, authorized_raw)
+        if not ok:
+            return jsonify({'ok': False, 'error': err_msg}), 400
+
+        job = job_manager.start_background_scan(
+            normalized_url,
+            controller.run_scan,
+            allow_localhost=config.ALLOW_LOCALHOST,
+            db_path=_db_path(),
+            scan_error_cls=controller.ScanExecutionError,
+        )
+        if job is None:
+            resp = jsonify(
+                {
+                    'ok': False,
+                    'error': f'Maximum of {config.SCAN_MAX_CONCURRENT_JOBS} concurrent scans already running. Retry shortly.',
+                }
+            )
+            resp.status_code = 429
+            resp.headers['Retry-After'] = '5'
+            return resp
+
+        return jsonify(
+            {
+                'ok': True,
+                'job_id': job.id,
+                'stream_url': url_for('stream_scan_job', job_id=job.id),
+            }
+        )
+
+    @flask_app.route('/scan/stream/<job_id>', methods=['GET'])
+    def stream_scan_job(job_id: str):
+        job = job_manager.get(job_id)
+        if job is None:
+            return jsonify({'ok': False, 'error': 'Scan job not found or expired.'}), 404
+
+        raw_last_id = (request.headers.get('Last-Event-ID') or '').strip()
+        try:
+            last_event_id = max(0, int(raw_last_id)) if raw_last_id else 0
+        except ValueError:
+            last_event_id = 0
+
+        headers = {
+            'Cache-Control': 'no-cache, no-store, no-transform',
+            'X-Accel-Buffering': 'no',
+            'Connection': 'keep-alive',
+        }
+        return Response(
+            stream_with_context(iter_sse_stream(job, last_event_id=last_event_id)),
+            mimetype='text/event-stream',
+            headers=headers,
+        )
+
     @flask_app.route('/results/<int:scan_id>', methods=['GET'])
     def scan_results(scan_id: int):
-        scan_data = db.get_scan(scan_id, db_path=flask_app.config['DATABASE_PATH'])
-        if scan_data is None:
-            return (
-                render_template(
-                    'error.html',
-                    error_title='Scan Record Not Found',
-                    error_code='SCAN_NOT_FOUND',
-                    error_message=f'No audit record exists for scan ID #{scan_id}.',
-                    target_url='',
-                ),
+        view_data = build_results_view(scan_id, db_path=_db_path())
+        if view_data is None:
+            return _render_error(
+                'Scan Record Not Found',
+                'SCAN_NOT_FOUND',
+                f'No audit record exists for scan ID #{scan_id}.',
                 404,
             )
-        return render_template('results.html', scan=scan_data)
+        return render_template('results.html', **view_data)
+
+    @flask_app.route('/history', methods=['GET'])
+    def scan_history():
+        raw_page = request.args.get('page', '1')
+        try:
+            page = max(1, int(raw_page))
+        except (TypeError, ValueError):
+            page = 1
+
+        q = (request.args.get('q') or '').strip()[: config.HISTORY_MAX_QUERY_LEN]
+        raw_grade = (request.args.get('grade') or '').strip().upper()
+        grade = raw_grade if raw_grade in db.VALID_GRADES else ''
+
+        msg_code = (request.args.get('msg') or '').strip()
+        banner_msg = HISTORY_MESSAGES.get(msg_code)
+
+        per_page = config.HISTORY_PAGE_SIZE
+        scans, total = db.list_scans(
+            page=page,
+            per_page=per_page,
+            q=q,
+            grade=grade,
+            db_path=_db_path(),
+        )
+        total_pages = max(1, math.ceil(total / per_page)) if total > 0 else 1
+        if page > total_pages and total > 0:
+            page = total_pages
+            scans, total = db.list_scans(
+                page=page,
+                per_page=per_page,
+                q=q,
+                grade=grade,
+                db_path=_db_path(),
+            )
+
+        stats = db.history_stats(db_path=_db_path())
+        return render_template(
+            'history.html',
+            scans=scans,
+            total=total,
+            page=page,
+            total_pages=total_pages,
+            q=q,
+            grade=grade,
+            banner_msg=banner_msg,
+            banner_code=msg_code if banner_msg else '',
+            stats=stats,
+        )
+
+    @flask_app.route('/history/<int:scan_id>/delete', methods=['POST'])
+    def delete_history_scan(scan_id: int):
+        if not _is_same_origin_post():
+            return _render_error(
+                'Cross-Origin Request Blocked',
+                'ORIGIN_CHECK_FAILED',
+                'Cross-origin POST requests to delete history items are not permitted.',
+                403,
+            )
+
+        deleted = db.delete_scan(scan_id, db_path=_db_path())
+        msg_code = 'deleted' if deleted else 'not_found'
+        return redirect(url_for('scan_history', msg=msg_code), code=303)
+
+    @flask_app.route('/learn', methods=['GET'])
+    def learn_concepts():
+        concepts_data = load_concepts()
+        modules_dict = concepts_data.get('modules', {})
+        ordered_modules = [
+            {'module_id': mod_id, **modules_dict[mod_id]}
+            for mod_id in sorted(modules_dict.keys())
+        ]
+        glossary = sorted(
+            concepts_data.get('glossary', []),
+            key=lambda item: str(item.get('term', '')).lower(),
+        )
+        return render_template('learn.html', modules=ordered_modules, glossary=glossary)
+
+    @flask_app.route('/scan/<int:scan_id>/report.json', methods=['GET'])
+    def download_report_json(scan_id: int):
+        payload, model = generate_json_report(scan_id, db_path=_db_path())
+        if payload is None or model is None:
+            return _render_error(
+                'Scan Record Not Found',
+                'SCAN_NOT_FOUND',
+                f'No audit record exists for scan ID #{scan_id}.',
+                404,
+            )
+        filename = sanitize_download_filename(model['scan']['target_url'], scan_id, 'json')
+        resp = make_response(payload, 200)
+        resp.headers['Content-Type'] = 'application/json; charset=utf-8'
+        resp.headers['Content-Disposition'] = f'attachment; filename={filename}'
+        return resp
+
+    @flask_app.route('/scan/<int:scan_id>/report.html', methods=['GET'])
+    def download_report_html(scan_id: int):
+        html, model = generate_html_report(scan_id, db_path=_db_path())
+        if html is None or model is None:
+            return _render_error(
+                'Scan Record Not Found',
+                'SCAN_NOT_FOUND',
+                f'No audit record exists for scan ID #{scan_id}.',
+                404,
+            )
+        filename = sanitize_download_filename(model['scan']['target_url'], scan_id, 'html')
+        disposition = 'inline' if request.args.get('inline') == '1' else 'attachment'
+        resp = make_response(html, 200)
+        resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+        resp.headers['Content-Disposition'] = f'{disposition}; filename={filename}'
+        return resp
+
+    @flask_app.route('/scan/<int:scan_id>/report.pdf', methods=['GET'])
+    def download_report_pdf(scan_id: int):
+        try:
+            pdf_bytes, model = generate_pdf_report(scan_id, db_path=_db_path())
+        except Exception:
+            logger.exception('PDF generation failed for scan_id=%s', scan_id)
+            return _render_error(
+                'Report Generation Failed',
+                'PDF_BUILD_ERROR',
+                'WebShield could not generate the PDF report for this scan.',
+                500,
+            )
+
+        if pdf_bytes is None or model is None:
+            return _render_error(
+                'Scan Record Not Found',
+                'SCAN_NOT_FOUND',
+                f'No audit record exists for scan ID #{scan_id}.',
+                404,
+            )
+
+        filename = sanitize_download_filename(model['scan']['target_url'], scan_id, 'pdf')
+        disposition = 'inline' if request.args.get('inline') == '1' else 'attachment'
+        resp = make_response(pdf_bytes, 200)
+        resp.headers['Content-Type'] = 'application/pdf'
+        resp.headers['Content-Disposition'] = f'{disposition}; filename={filename}'
+        return resp
 
     # ------------------------------------------------------------------
     # Built-in Offline Demo Target 1: /demo-weak (Grade F, Score < 40)
@@ -257,7 +689,8 @@ if __name__ == '__main__':
     app.run(
         host='127.0.0.1',
         port=5000,
-        debug=True,
+        debug=config.DEBUG,
         threaded=True,
+        use_reloader=False,
         request_handler=WebShieldRequestHandler,
     )

@@ -12,6 +12,8 @@ from typing import Any
 
 import config
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget, SafeRequestError, safe_request
 
 MODULE_ID = '01_tls_ssl'
@@ -97,13 +99,14 @@ def _check_http_to_https_redirect(host: str, budget: RequestBudget) -> dict[str,
     }
 
 
-def _evaluate_tls_details(tls_info: dict[str, Any]) -> tuple[str, str, int, list[str]]:
+def _evaluate_tls_details(tls_info: dict[str, Any]) -> tuple[str, str, int, list[str], list[str]]:
     """Evaluate TLS version and certificate expiry thresholds."""
     protocol = tls_info['protocol_version']
     days_remaining = tls_info['days_remaining']
     findings: list[str] = [
         f"Negotiated TLS protocol: {protocol}.",
     ]
+    issue_keys: list[str] = []
     if tls_info.get('issuer'):
         issuer_org = tls_info['issuer'].get('organizationName') or tls_info['issuer'].get('commonName') or 'Unknown'
         findings.append(f"Certificate issuer: {issuer_org}.")
@@ -112,23 +115,28 @@ def _evaluate_tls_details(tls_info: dict[str, Any]) -> tuple[str, str, int, list
 
     if protocol not in SECURE_TLS_VERSIONS:
         findings.append(f"Deprecated or weak TLS protocol detected ({protocol}); TLS 1.2 or TLS 1.3 is required.")
-        return 'FAIL', 'High', 20, findings
+        issue_keys.append('tls_deprecated_protocol')
+        return 'FAIL', 'High', 20, findings, issue_keys
 
     if days_remaining is not None and days_remaining < 0:
         findings.append('TLS certificate is expired.')
-        return 'FAIL', 'High', 20, findings
+        issue_keys.append('tls_cert_expired')
+        return 'FAIL', 'High', 20, findings, issue_keys
 
     if days_remaining is not None and days_remaining < 30:
         findings.append(f"Certificate expires in under 30 days ({days_remaining} days left).")
-        return 'WARN', 'Medium', 10, findings
+        issue_keys.append('tls_cert_expiring_soon')
+        return 'WARN', 'Medium', 10, findings, issue_keys
 
-    return 'PASS', 'Info', 0, findings
+    return 'PASS', 'Info', 0, findings, issue_keys
 
 
 def run_audit(
     target_url: str,
     initial_response: Any,
     budget: RequestBudget,
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Run Module 1 (TLS / SSL Audit) on the target URL."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -141,10 +149,14 @@ def run_audit(
     host = parsed.hostname or ''
     port = parsed.port or (443 if scheme == 'https' else 80)
 
+    emit_log(log, 'info', f'Inspecting transport scheme {scheme}:// on {host}:{port}')
+
     if scheme == 'https':
+        emit_log(log, 'info', f'Performing TLS handshake and certificate verification on {host}:{port}')
         try:
             tls_info = _inspect_tls_endpoint(host, port)
         except ssl.SSLCertVerificationError as exc:
+            emit_log(log, 'error', f'Certificate verification failed for {host}:{port}')
             return build_result(
                 module_id=MODULE_ID,
                 module_name=module_name,
@@ -155,9 +167,16 @@ def run_audit(
                 summary='HTTPS TLS certificate verification failed.',
                 findings=[f'TLS certificate trust/verification failed for {host}:{port}: {exc}'],
                 remediation=default_remediation,
-                evidence={'scheme': scheme, 'host': host, 'port': port, 'tls_error': str(exc)},
+                evidence={
+                    'scheme': scheme,
+                    'host': host,
+                    'port': port,
+                    'tls_error': str(exc),
+                    'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_cert_untrusted']),
+                },
             )
         except (ssl.SSLError, OSError) as exc:
+            emit_log(log, 'error', f'TLS handshake failed for {host}:{port}')
             return build_result(
                 module_id=MODULE_ID,
                 module_name=module_name,
@@ -168,12 +187,22 @@ def run_audit(
                 summary='Unable to establish a valid TLS handshake with the HTTPS endpoint.',
                 findings=[f'TLS connection failed for {host}:{port}: {exc}'],
                 remediation=default_remediation,
-                evidence={'scheme': scheme, 'host': host, 'port': port, 'tls_error': str(exc)},
+                evidence={
+                    'scheme': scheme,
+                    'host': host,
+                    'port': port,
+                    'tls_error': str(exc),
+                    'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_cert_untrusted']),
+                },
             )
 
-        status, severity, deduction, findings = _evaluate_tls_details(tls_info)
+        status, severity, deduction, findings, issue_keys = _evaluate_tls_details(tls_info)
+        emit_log(log, 'info', f'Checking whether http://{host}/ redirects to HTTPS')
         redirect_check = _check_http_to_https_redirect(host, budget)
         findings.append(redirect_check['detail'])
+        if redirect_check.get('redirects_to_https') is False:
+            issue_keys.append('tls_no_https_redirect')
+            emit_log(log, 'warn', f'HTTP port 80 on {host} did not redirect to HTTPS')
 
         summary_map = {
             'PASS': f'Valid {tls_info["protocol_version"]} configuration with trusted certificate.',
@@ -198,6 +227,7 @@ def run_audit(
                 'port': port,
                 'tls': tls_info,
                 'http_redirect_check': redirect_check,
+                'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
             },
         )
 
@@ -206,6 +236,7 @@ def run_audit(
         headers = getattr(initial_response, 'headers', {}) if initial_response is not None else {}
         has_hsts, hsts_val = _has_valid_hsts(headers)
         if has_hsts:
+            emit_log(log, 'warn', 'Loopback target runs over HTTP while HSTS header is pre-configured')
             return build_result(
                 module_id=MODULE_ID,
                 module_name=module_name,
@@ -227,9 +258,11 @@ def run_audit(
                     'is_loopback': True,
                     'hsts_present': True,
                     'hsts_value': hsts_val,
+                    'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_dev_http']),
                 },
             )
 
+        emit_log(log, 'error', 'Plaintext HTTP detected without TLS or HSTS enforcement')
         return build_result(
             module_id=MODULE_ID,
             module_name=module_name,
@@ -248,10 +281,12 @@ def run_audit(
                 'host': host,
                 'is_loopback': True,
                 'hsts_present': False,
+                'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_no_https']),
             },
         )
 
     # Non-localhost domain over http:// — check if it redirects cleanly to https://
+    emit_log(log, 'info', 'Testing whether non-loopback HTTP target redirects to HTTPS')
     redirected_https_url: str | None = None
     if initial_response is not None and str(getattr(initial_response, 'url', '')).lower().startswith('https://'):
         redirected_https_url = str(initial_response.url)
@@ -269,9 +304,11 @@ def run_audit(
         https_parsed = urllib.parse.urlsplit(redirected_https_url)
         https_host = https_parsed.hostname or host
         https_port = https_parsed.port or 443
+        emit_log(log, 'info', f'Inspecting redirected HTTPS endpoint {https_host}:{https_port}')
         try:
             tls_info = _inspect_tls_endpoint(https_host, https_port)
         except (ssl.SSLCertVerificationError, ssl.SSLError, OSError) as exc:
+            emit_log(log, 'error', f'Redirected HTTPS endpoint TLS handshake failed for {https_host}')
             return build_result(
                 module_id=MODULE_ID,
                 module_name=module_name,
@@ -289,10 +326,11 @@ def run_audit(
                     'scheme': scheme,
                     'redirected_to': redirected_https_url,
                     'tls_error': str(exc),
+                    'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_cert_untrusted']),
                 },
             )
 
-        status, severity, deduction, findings = _evaluate_tls_details(tls_info)
+        status, severity, deduction, findings, issue_keys = _evaluate_tls_details(tls_info)
         findings.insert(0, f'Initial HTTP request redirected cleanly to {redirected_https_url}.')
         if status == 'PASS':
             status = 'WARN'
@@ -300,6 +338,7 @@ def run_audit(
             deduction = 5
             findings.append('Initial target URL used http:// before redirecting; prefer linking directly to https://.')
             summary = 'HTTP redirects cleanly to valid HTTPS, though the submitted URL started over HTTP.'
+            issue_keys.append('tls_no_https')
         else:
             summary = 'HTTP redirects to HTTPS, but TLS certificate or protocol issues were found.'
 
@@ -317,9 +356,11 @@ def run_audit(
                 'scheme': scheme,
                 'redirected_to': redirected_https_url,
                 'tls': tls_info,
+                'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
             },
         )
 
+    emit_log(log, 'error', f'{host} served plaintext HTTP with no HTTPS redirect')
     return build_result(
         module_id=MODULE_ID,
         module_name=module_name,
@@ -333,5 +374,11 @@ def run_audit(
             'Traffic, credentials, and session cookies can be intercepted or modified in transit.',
         ],
         remediation=default_remediation,
-        evidence={'scheme': scheme, 'host': host, 'is_loopback': False, 'redirected_to': None},
+        evidence={
+            'scheme': scheme,
+            'host': host,
+            'is_loopback': False,
+            'redirected_to': None,
+            'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_no_https', 'tls_no_https_redirect']),
+        },
     )

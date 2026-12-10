@@ -1,0 +1,82 @@
+{% macro concept_panel(module_id, concept, open_by_default=false) %}
+{% if concept %}
+<details id="{{ module_id }}" class="concept-panel"{% if open_by_default %} open{% endif %}>
+  <summary class="concept-panel__summary">
+    <span class="concept-panel__top">
+      <span class="concept-panel__left"><span class="prompt-arrow">&gt;</span>learn/{{ module_id }}</span>
+      <span class="concept-panel__hint concept-panel__hint--open">[expand]</span>
+      <span class="concept-panel__hint concept-panel__hint--close">[collapse]</span>
+    </span>
+    <span class="concept-panel__oneliner">{{ concept.one_liner }}</span>
+  </summary>
+  <div class="concept-panel__body">
+    <div>
+      <div class="concept-block">
+        <h4 class="concept-block__heading">what it is</h4>
+        <p>{{ concept.what_it_is }}</p>
+      </div>
+      <div class="concept-block">
+        <h4 class="concept-block__heading">why it matters</h4>
+        <p>{{ concept.why_it_matters }}</p>
+      </div>
+      <div class="concept-block">
+        <h4 class="concept-block__heading">analogy</h4>
+        <p>{{ concept.analogy }}</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="concept-block">
+        <h4 class="concept-block__heading">how it goes wrong</h4>
+        <ul class="concept-list">
+          {% for bullet in concept.how_it_goes_wrong %}
+          <li>{{ bullet }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="concept-block">
+        <h4 class="concept-block__heading">check it yourself</h4>
+        <ol class="concept-list">
+          {% for step in concept.check_it_yourself %}
+          <li>{{ step }}</li>
+          {% endfor %}
+        </ol>
+      </div>
+
+      <div class="concept-block">
+        <h4 class="concept-block__heading">common myths</h4>
+        <ul class="concept-list">
+          {% for myth in concept.common_myths %}
+          <li>{{ myth }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="concept-block">
+        <h4 class="concept-block__heading">key terms</h4>
+        <dl class="concept-terms">
+          {% for kt in concept.key_terms %}
+          <div>
+            <dt>{{ kt.term }}</dt>
+            <dd>{{ kt.meaning }}</dd>
+          </div>
+          {% endfor %}
+        </dl>
+      </div>
+
+      <div class="concept-block">
+        <h4 class="concept-block__heading">references</h4>
+        <ul class="concept-list">
+          {% for ref in concept.references %}
+          <li>
+            <a href="{{ ref.url }}" target="_blank" rel="noopener noreferrer">{{ ref.label }} (opens in a new tab)</a>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+</details>
+{% endif %}
+{% endmacro %}

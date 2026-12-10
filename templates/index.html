@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}WebShield v1.0 — Security Audit Console{% endblock %}
+{% block title %}WebShield v2.0 — Security Audit Console{% endblock %}
 
 {% block content %}
 <section class="hero" aria-labelledby="hero-heading">
-  <p class="eyebrow">AUDIT CONSOLE // PHASE 01</p>
+  <p class="eyebrow">AUDIT CONSOLE // PHASE 02</p>
   <h1 id="hero-heading" class="hero__heading">Automated Web Exposure &amp; Hygiene Auditor</h1>
   <p class="hero__subtitle">
     Inspect authorized HTTP/HTTPS targets across 7 non-intrusive OWASP Top 10:2025 checks with
-    Soft-404 false-positive filtering, SSRF redirect protection, and 0&ndash;100 risk grading.
+    live terminal streaming, Soft-404 filtering, SSRF protection, and exportable reports.
   </p>
 
   <div class="prompt-line" aria-hidden="true">
@@ -23,7 +23,7 @@
       <span class="pill-tag">[READ-ONLY GUARDED]</span>
     </div>
     <div class="terminal-card__body">
-      <form id="scan-form" class="scan-form" method="POST" action="{{ url_for('run_audit_scan') }}" novalidate>
+      <form id="scan-form" class="scan-form" method="POST" action="{{ url_for('run_audit_scan') }}" data-serverless="{{ '1' if serverless_mode else '0' }}" novalidate>
         <div>
           <label class="field-label" for="target-url-input">target_url (http:// or https://)</label>
           <div class="url-input-wrap">
@@ -33,6 +33,7 @@
               class="url-input"
               type="url"
               name="target_url"
+              value="{{ prefill_target or '' }}"
               placeholder="https://example.com or http://127.0.0.1:5000/demo-weak"
               required
               autocomplete="url"
@@ -78,6 +79,63 @@
       </form>
     </div>
   </div>
+
+  <div id="live-console" class="terminal-card live-console" hidden>
+    <div class="terminal-card__bar">
+      <span class="terminal-card__title"><span class="prompt-arrow">&gt;</span>scan/live_console</span>
+      <span id="live-status-tag" class="pill-tag pill-tag--warn">[RUNNING]</span>
+    </div>
+    <div class="terminal-card__body">
+      <div id="live-target-display" class="live-console__target">&gt; target:</div>
+
+      <ul class="segments-grid" aria-label="Module audit progress">
+        <li class="segment-item" data-segment="01_tls_ssl">
+          <span class="segment-item__state">[..]</span>
+          <span>01 tls</span>
+        </li>
+        <li class="segment-item" data-segment="02_http_headers">
+          <span class="segment-item__state">[..]</span>
+          <span>02 headers</span>
+        </li>
+        <li class="segment-item" data-segment="03_cookie_security">
+          <span class="segment-item__state">[..]</span>
+          <span>03 cookies</span>
+        </li>
+        <li class="segment-item" data-segment="04_cors_methods">
+          <span class="segment-item__state">[..]</span>
+          <span>04 cors</span>
+        </li>
+        <li class="segment-item" data-segment="05_exposed_paths">
+          <span class="segment-item__state">[..]</span>
+          <span>05 paths</span>
+        </li>
+        <li class="segment-item" data-segment="06_version_disclosure">
+          <span class="segment-item__state">[..]</span>
+          <span>06 banners</span>
+        </li>
+        <li class="segment-item" data-segment="07_forms_hygiene">
+          <span class="segment-item__state">[..]</span>
+          <span>07 forms</span>
+        </li>
+      </ul>
+
+      <div class="live-counter-row">
+        <span id="live-counter">0/7 checks &middot; 0% &middot; requests 0/20 &middot; 00:00.0</span>
+      </div>
+
+      <div class="live-log-wrap">
+        <div id="live-log-pane" class="live-log" role="log" tabindex="0" aria-live="off"></div>
+        <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden>[jump to latest]</button>
+      </div>
+
+      <div id="live-announcer" class="sr-only" aria-live="polite"></div>
+
+      <div id="live-status-banner" class="live-status-banner" hidden>
+        <span id="live-status-banner-text"></span>
+        <span id="live-status-banner-action"></span>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section aria-labelledby="checks-overview-heading">
@@ -104,4 +162,8 @@
     {% endfor %}
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/live_scan.js') }}" defer></script>
 {% endblock %}

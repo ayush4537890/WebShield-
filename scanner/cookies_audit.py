@@ -7,6 +7,8 @@ import urllib.parse
 from typing import Any
 
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget
 
 MODULE_ID = '03_cookie_security'
@@ -74,6 +76,8 @@ def run_audit(
     target_url: str,
     initial_response: Any,
     budget: RequestBudget,  # noqa: ARG001 - consistent module interface
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Audit all Set-Cookie headers for HttpOnly, Secure, and SameSite protections."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -85,8 +89,10 @@ def run_audit(
     final_url = str(getattr(initial_response, 'url', target_url) or target_url)
     is_http = urllib.parse.urlsplit(final_url).scheme.lower() == 'http'
 
+    emit_log(log, 'info', 'Extracting Set-Cookie response headers for attribute analysis')
     raw_cookies = extract_set_cookie_headers(initial_response)
     if not raw_cookies:
+        emit_log(log, 'info', 'No Set-Cookie headers emitted on initial response')
         return build_result(
             module_id=MODULE_ID,
             module_name=module_name,
@@ -97,11 +103,13 @@ def run_audit(
             summary='No cookies issued on initial response; no cookie exposure detected.',
             findings=['No cookies issued on initial response; no cookie exposure detected.'],
             remediation=[],
-            evidence={'cookies': []},
+            evidence={'cookies': [], 'issue_keys': []},
         )
 
     parsed_cookies = [_parse_cookie(raw, session_keywords) for raw in raw_cookies]
+    emit_log(log, 'info', f'Evaluating HttpOnly, Secure, and SameSite flags across {len(parsed_cookies)} cookie(s)')
     findings: list[str] = []
+    issue_keys: list[str] = []
     missing_httponly_or_secure = False
     high_risk_session_cookie = False
     samesite_issue_only = False
@@ -111,23 +119,28 @@ def run_audit(
         if not cookie['httponly']:
             issues.append('missing HttpOnly')
             missing_httponly_or_secure = True
+            issue_keys.append('cookie_httponly')
         if not cookie['secure']:
             if is_http:
                 issues.append('missing Secure (note: target is currently served over HTTP/localhost)')
             else:
                 issues.append('missing Secure')
             missing_httponly_or_secure = True
+            issue_keys.append('cookie_secure')
 
         samesite = cookie['samesite']
         if not samesite:
             issues.append('missing SameSite')
             samesite_issue_only = True
+            issue_keys.append('cookie_samesite')
         elif samesite.lower() == 'none' and not cookie['secure']:
             issues.append('SameSite=None without Secure (rejected or unsafe in browsers)')
             samesite_issue_only = True
+            issue_keys.append('cookie_samesite')
         elif samesite.lower() not in {'strict', 'lax', 'none'}:
             issues.append(f'unrecognized SameSite={samesite}')
             samesite_issue_only = True
+            issue_keys.append('cookie_samesite')
 
         if cookie['is_session_like'] and (not cookie['httponly'] and not cookie['secure']):
             high_risk_session_cookie = True
@@ -176,5 +189,9 @@ def run_audit(
         summary=summary,
         findings=findings,
         remediation=remediation,
-        evidence={'cookies': parsed_cookies, 'cookie_count': len(parsed_cookies)},
+        evidence={
+            'cookies': parsed_cookies,
+            'cookie_count': len(parsed_cookies),
+            'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
+        },
     )

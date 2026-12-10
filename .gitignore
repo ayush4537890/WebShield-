@@ -6,3 +6,4 @@ webshield.db
 webshield.db-wal
 webshield.db-shm
 .coverage
+.vercel/

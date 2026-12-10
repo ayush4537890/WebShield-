@@ -1,4 +1,4 @@
-/* WebShield v1.0 Phase 1 — Client Interaction Helpers */
+/* WebShield v2.0 — Client Interaction Helpers */
 
 (function () {
   'use strict';
@@ -51,6 +51,11 @@
 
   if (scanForm && targetInput && authCheckbox) {
     scanForm.addEventListener('submit', function (event) {
+      // When live_scan.js handles submission, let live_scan.js validate and stream
+      if (scanForm.dataset.liveEnhanced === '1') {
+        return;
+      }
+
       const rawUrl = targetInput.value.trim();
       if (!rawUrl) {
         event.preventDefault();
@@ -88,12 +93,26 @@
       targetInput.value = window.location.origin + demoPath;
       authCheckbox.checked = true;
       setFeedback('');
-      setLoadingState();
-      scanForm.submit();
+      if (typeof scanForm.requestSubmit === 'function') {
+        scanForm.requestSubmit();
+      } else {
+        setLoadingState();
+        scanForm.submit();
+      }
     });
   });
 
-  // 3. Scroll-to-top button
+  // 3. Open matching concept panel on /learn when URL hash is provided (IDs start with digits)
+  if (window.location.hash && window.location.hash.length > 1) {
+    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    const el = document.getElementById(targetId);
+    if (el && el.tagName === 'DETAILS') {
+      el.open = true;
+      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
+  }
+
+  // 4. Scroll-to-top button
   const scrollBtn = document.getElementById('scroll-top-btn');
   if (scrollBtn) {
     window.addEventListener(
@@ -109,7 +128,8 @@
     );
 
     scrollBtn.addEventListener('click', function () {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     });
   }
 })();

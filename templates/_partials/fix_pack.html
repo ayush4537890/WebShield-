@@ -1,0 +1,78 @@
+{% macro fix_pack(module_id, fix_items, stacks, stack_labels, merged_stack_snippets, stack_guide, open_by_default=false) %}
+{% if fix_items %}
+<details class="fix-pack" data-fix-pack="{{ module_id }}"{% if open_by_default %} open{% endif %}>
+  <summary class="fix-pack__bar">
+    <span class="fix-pack__bar-left">
+      <span><span class="prompt-arrow">&gt;</span>fix/copy_paste</span>
+      <span class="fix-pack__count">{{ fix_items|length }} fix{% if fix_items|length != 1 %}es{% endif %} ready</span>
+    </span>
+    <span class="fix-pack__bar-right">
+      <span class="pill-tag">[4 STACKS]</span>
+      <span class="concept-panel__hint fix-pack__hint--open">[show code]</span>
+      <span class="concept-panel__hint fix-pack__hint--close">[hide code]</span>
+    </span>
+  </summary>
+
+  <div class="fix-tabs" role="tablist" aria-label="Remediation stack for {{ module_id }}">
+    {% for stack in stacks %}
+    <button
+      id="tab-{{ module_id }}-{{ stack }}"
+      class="fix-tab"
+      type="button"
+      role="tab"
+      data-stack="{{ stack }}"
+      aria-selected="{{ 'true' if loop.first else 'false' }}"
+      aria-controls="panel-{{ module_id }}-{{ stack }}"
+      tabindex="{{ '0' if loop.first else '-1' }}"
+    >
+      {{ stack_labels.get(stack, stack) }}
+    </button>
+    {% endfor %}
+  </div>
+
+  {% for stack in stacks %}
+  {% set label = stack_labels.get(stack, stack) %}
+  <div
+    id="panel-{{ module_id }}-{{ stack }}"
+    class="fix-panel"
+    role="tabpanel"
+    data-stack-panel="{{ stack }}"
+    aria-labelledby="tab-{{ module_id }}-{{ stack }}"
+  >
+    <div class="fix-panel__header">
+      <h4 class="fix-panel__stack-heading">{{ label }}</h4>
+      <button
+        class="btn-copy"
+        type="button"
+        data-copy-all="{{ merged_stack_snippets.get(stack, '') }}"
+      >
+        [copy all for {{ label }}]
+      </button>
+    </div>
+
+    {% for fi in fix_items %}
+    <div class="fix-issue">
+      <div class="fix-issue__head">
+        <h5 class="fix-issue__title">{{ fi.title }}</h5>
+        <button
+          class="btn-copy"
+          type="button"
+          data-copy-target="code-{{ module_id }}-{{ stack }}-{{ loop.index }}"
+        >
+          [copy]
+        </button>
+      </div>
+      <p class="fix-issue__explain">{{ fi.explain }}</p>
+      <pre
+        id="code-{{ module_id }}-{{ stack }}-{{ loop.index }}"
+        class="fix-code"
+        tabindex="0"
+      ><code>{{ fi.snippets.get(stack, '') }}</code></pre>
+      <p class="fix-issue__verify">&gt; verify: {{ fi.verify }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
+{% endmacro %}

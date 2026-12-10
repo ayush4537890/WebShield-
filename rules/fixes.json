@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "stacks": ["nginx", "apache", "express", "flask"],
+  "stack_labels": {
+    "nginx": "Nginx",
+    "apache": "Apache",
+    "express": "Express.js",
+    "flask": "Flask"
+  },
+  "comment_prefix": {
+    "nginx": "#",
+    "apache": "#",
+    "express": "//",
+    "flask": "#"
+  },
+  "issues": {
+    "tls_no_https": {
+      "title": "Enable HTTPS with TLS 1.2 / 1.3",
+      "explain": "Serving traffic over plaintext HTTP exposes requests, credentials, and cookies to interception. Terminate TLS 1.2+ with a valid certificate at your proxy or server.",
+      "snippets": {
+        "nginx": "server {\n    listen 443 ssl http2;\n    server_name example.com;\n    ssl_certificate /path/to/fullchain.pem;\n    ssl_certificate_key /path/to/privkey.pem;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_prefer_server_ciphers off;\n}",
+        "apache": "<VirtualHost *:443>\n    ServerName example.com\n    SSLEngine on\n    SSLCertificateFile /path/to/fullchain.pem\n    SSLCertificateKeyFile /path/to/privkey.pem\n    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n</VirtualHost>",
+        "express": "// Terminate TLS in Nginx/Cloud LB, or serve HTTPS directly in Node:\nconst https = require('https');\nconst fs = require('fs');\nhttps.createServer({\n  key: fs.readFileSync('/path/to/privkey.pem'),\n  cert: fs.readFileSync('/path/to/fullchain.pem'),\n  minVersion: 'TLSv1.2'\n}, app).listen(443);",
+        "flask": "# Terminate TLS at Nginx/reverse proxy in production.\n# For local HTTPS testing with ad-hoc or provisioned certs:\nfrom flask import Flask\napp = Flask(__name__)\nif __name__ == '__main__':\n    app.run(host='127.0.0.1', port=5000, ssl_context=('/path/to/cert.pem', '/path/to/key.pem'))"
+      },
+      "verify": "Re-scan the https:// URL with WebShield or run curl.exe -sI https://example.com to confirm a trusted TLS 1.2/1.3 handshake."
+    },
+    "tls_dev_http": {
+      "title": "Serve Behind HTTPS in Production",
+      "explain": "Your application emits HSTS, which is strong practice, yet the current endpoint responded over local plaintext HTTP. Ensure production deployments sit behind an HTTPS reverse proxy.",
+      "snippets": {
+        "nginx": "server {\n    listen 443 ssl http2;\n    server_name example.com;\n    ssl_certificate /path/to/fullchain.pem;\n    ssl_certificate_key /path/to/privkey.pem;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    location / {\n        proxy_pass http://127.0.0.1:5000;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}",
+        "apache": "<VirtualHost *:443>\n    ServerName example.com\n    SSLEngine on\n    SSLCertificateFile /path/to/fullchain.pem\n    SSLCertificateKeyFile /path/to/privkey.pem\n    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n    ProxyPass / http://127.0.0.1:5000/\n    ProxyPassReverse / http://127.0.0.1:5000/\n</VirtualHost>",
+        "express": "// Trust your production HTTPS proxy so req.secure reflects TLS\napp.set('trust proxy', 1);\napp.use((req, res, next) => {\n  if (process.env.NODE_ENV === 'production' && !req.secure) {\n    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);\n  }\n  next();\n});",
+        "flask": "# Honor X-Forwarded-Proto from your production HTTPS reverse proxy\nfrom werkzeug.middleware.proxy_fix import ProxyFix\napp.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)"
+      },
+      "verify": "After deploying behind your HTTPS proxy, scan the https:// production URL in WebShield to confirm Module 01 passes."
+    },
+    "tls_cert_expired": {
+      "title": "Renew Expired TLS Certificate",
+      "explain": "An expired TLS certificate triggers browser security blocks and breaks client trust. Renew the certificate immediately and automate renewals.",
+      "snippets": {
+        "nginx": "# Renew via ACME (Certbot) and reload Nginx cleanly\n# certbot renew --nginx --post-hook \"systemctl reload nginx\"\nssl_certificate /path/to/live/example.com/fullchain.pem;\nssl_certificate_key /path/to/live/example.com/privkey.pem;",
+        "apache": "# Renew via ACME (Certbot) and reload Apache cleanly\n# certbot renew --apache --post-hook \"systemctl reload apache2\"\nSSLCertificateFile /path/to/live/example.com/fullchain.pem\nSSLCertificateKeyFile /path/to/live/example.com/privkey.pem",
+        "express": "// Reload renewed certificates or restart Node behind a TLS-terminating proxy\nconst tlsOptions = {\n  key: fs.readFileSync('/path/to/live/example.com/privkey.pem'),\n  cert: fs.readFileSync('/path/to/live/example.com/fullchain.pem')\n};",
+        "flask": "# Certificates are typically renewed on the reverse proxy (Nginx/Caddy).\n# Restart Gunicorn/Waitress if Flask terminates TLS directly:\n# ssl_context = ('/path/to/live/example.com/fullchain.pem', '/path/to/live/example.com/privkey.pem')"
+      },
+      "verify": "Re-scan with WebShield and confirm the certificate validity shows more than 30 days remaining."
+    },
+    "tls_cert_untrusted": {
+      "title": "Install Full Trusted Certificate Chain",
+      "explain": "Browsers and TLS clients rejected the certificate because it is self-signed, mismatched to the hostname, or missing intermediate CA certificates.",
+      "snippets": {
+        "nginx": "server {\n    listen 443 ssl http2;\n    server_name example.com;\n    # Include leaf + intermediate certificates in fullchain.pem\n    ssl_certificate /path/to/fullchain.pem;\n    ssl_certificate_key /path/to/privkey.pem;\n}",
+        "apache": "<VirtualHost *:443>\n    ServerName example.com\n    SSLEngine on\n    SSLCertificateFile /path/to/fullchain.pem\n    SSLCertificateKeyFile /path/to/privkey.pem\n</VirtualHost>",
+        "express": "// Provide the full certificate chain (leaf + intermediates)\nconst options = {\n  key: fs.readFileSync('/path/to/privkey.pem'),\n  cert: fs.readFileSync('/path/to/fullchain.pem')\n};",
+        "flask": "# Configure your reverse proxy with a CA-signed fullchain.pem matching example.com\n# Never deploy self-signed certificates on public endpoints."
+      },
+      "verify": "Run curl.exe -sI https://example.com without -k to confirm TLS verification succeeds cleanly."
+    },
+    "tls_deprecated_protocol": {
+      "title": "Disable Legacy TLS 1.0 / 1.1 and SSLv3",
+      "explain": "Legacy SSL and early TLS protocols have known cryptographic flaws. Restrict connections strictly to TLSv1.2 and TLSv1.3.",
+      "snippets": {
+        "nginx": "ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;\nssl_prefer_server_ciphers off;",
+        "apache": "SSLProtocol -all +TLSv1.2 +TLSv1.3\nSSLHonorCipherOrder off",
+        "express": "// Enforce TLS 1.2 minimum at the Node HTTPS server level\nhttps.createServer({\n  key: fs.readFileSync('/path/to/privkey.pem'),\n  cert: fs.readFileSync('/path/to/fullchain.pem'),\n  minVersion: 'TLSv1.2'\n}, app);",
+        "flask": "# Enforce TLS 1.2+ on your reverse proxy or WSGI server.\nimport ssl\nctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)\nctx.minimum_version = ssl.TLSVersion.TLSv1_2\nctx.load_cert_chain('/path/to/fullchain.pem', '/path/to/privkey.pem')"
+      },
+      "verify": "Re-scan with WebShield and confirm Module 01 reports TLSv1.2 or TLSv1.3."
+    },
+    "tls_cert_expiring_soon": {
+      "title": "Automate Upcoming Certificate Renewal",
+      "explain": "Your TLS certificate expires in fewer than 30 days. Renew it now and schedule automated renewal checks to avoid outages.",
+      "snippets": {
+        "nginx": "# Test and schedule automatic Certbot renewal before expiry\n# certbot renew --dry-run\nssl_certificate /path/to/live/example.com/fullchain.pem;\nssl_certificate_key /path/to/live/example.com/privkey.pem;",
+        "apache": "# Test and schedule automatic Certbot renewal before expiry\n# certbot renew --dry-run\nSSLCertificateFile /path/to/live/example.com/fullchain.pem\nSSLCertificateKeyFile /path/to/live/example.com/privkey.pem",
+        "express": "// Renew the certificate on your TLS proxy or reload TLS context on cert rotation\n// Automate renewal via ACME client systemd timer or scheduled task.",
+        "flask": "# Renew the certificate on your TLS reverse proxy before the 30-day threshold\n# and trigger a graceful proxy reload after renewal."
+      },
+      "verify": "Re-scan with WebShield to confirm the certificate shows more than 30 days remaining."
+    },
+    "tls_no_https_redirect": {
+      "title": "Redirect All Plain HTTP Requests to HTTPS",
+      "explain": "Port 80 did not permanently redirect to HTTPS. Configure a 301 redirect so users entering bare hostnames upgrade to encrypted connections immediately.",
+      "snippets": {
+        "nginx": "server {\n    listen 80;\n    server_name example.com;\n    return 301 https://$host$request_uri;\n}",
+        "apache": "<VirtualHost *:80>\n    ServerName example.com\n    Redirect permanent / https://example.com/\n</VirtualHost>",
+        "express": "app.set('trust proxy', 1);\napp.use((req, res, next) => {\n  if (!req.secure) {\n    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);\n  }\n  next();\n});",
+        "flask": "from flask import redirect, request\n@app.before_request\ndef enforce_https():\n    if not request.is_secure and request.headers.get('X-Forwarded-Proto', 'http') != 'https':\n        return redirect(request.url.replace('http://', 'https://', 1), code=301)"
+      },
+      "verify": "Run curl.exe -sI http://example.com and verify a 301 Location header pointing to https://."
+    },
+    "hdr_csp": {
+      "title": "Configure a Strict Content-Security-Policy",
+      "explain": "A strict Content-Security-Policy restricts where scripts, styles, and frames can load, reducing cross-site scripting impact.",
+      "snippets": {
+        "nginx": "add_header Content-Security-Policy \"default-src 'self'\" always;",
+        "apache": "Header always set Content-Security-Policy \"default-src 'self'\"",
+        "express": "app.use((req, res, next) => {\n  res.setHeader('Content-Security-Policy', \"default-src 'self'\");\n  next();\n});",
+        "flask": "@app.after_request\ndef set_csp(response):\n    response.headers['Content-Security-Policy'] = \"default-src 'self'\"\n    return response"
+      },
+      "verify": "Run curl.exe -sI https://example.com or re-scan with WebShield to verify Content-Security-Policy is present without unsafe directives."
+    },
+    "hdr_hsts": {
+      "title": "Enable Strict-Transport-Security (HSTS)",
+      "explain": "HSTS tells browsers to enforce HTTPS automatically for at least 6 months (15552000s), blocking downgrade attempts.",
+      "snippets": {
+        "nginx": "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;",
+        "apache": "Header always set Strict-Transport-Security \"max-age=31536000; includeSubDomains\"",
+        "express": "app.use((req, res, next) => {\n  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');\n  next();\n});",
+        "flask": "@app.after_request\ndef set_hsts(response):\n    response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'\n    return response"
+      },
+      "verify": "Check curl.exe -sI https://example.com to verify max-age=31536000; includeSubDomains is sent over HTTPS."
+    },
+    "hdr_xfo": {
+      "title": "Set X-Frame-Options to Block Clickjacking",
+      "explain": "X-Frame-Options: DENY prevents untrusted sites from embedding your pages inside hidden frames or iframes.",
+      "snippets": {
+        "nginx": "add_header X-Frame-Options \"DENY\" always;",
+        "apache": "Header always set X-Frame-Options \"DENY\"",
+        "express": "app.use((req, res, next) => {\n  res.setHeader('X-Frame-Options', 'DENY');\n  next();\n});",
+        "flask": "@app.after_request\ndef set_xfo(response):\n    response.headers['X-Frame-Options'] = 'DENY'\n    return response"
+      },
+      "verify": "Run curl.exe -sI https://example.com and confirm X-Frame-Options: DENY is present."
+    },
+    "hdr_xcto": {
+      "title": "Set X-Content-Type-Options: nosniff",
+      "explain": "Setting nosniff prevents browsers from guessing MIME types and accidentally executing non-script files as scripts.",
+      "snippets": {
+        "nginx": "add_header X-Content-Type-Options \"nosniff\" always;",
+        "apache": "Header always set X-Content-Type-Options \"nosniff\"",
+        "express": "app.use((req, res, next) => {\n  res.setHeader('X-Content-Type-Options', 'nosniff');\n  next();\n});",
+        "flask": "@app.after_request\ndef set_xcto(response):\n    response.headers['X-Content-Type-Options'] = 'nosniff'\n    return response"
+      },
+      "verify": "Run curl.exe -sI https://example.com and confirm X-Content-Type-Options: nosniff appears."
+    },
+    "hdr_referrer": {
+      "title": "Set a Safe Referrer-Policy",
+      "explain": "Referrer-Policy limits how much of the current URL is shared in the Referer header when navigating to external sites.",
+      "snippets": {
+        "nginx": "add_header Referrer-Policy \"strict-origin-when-cross-origin\" always;",
+        "apache": "Header always set Referrer-Policy \"strict-origin-when-cross-origin\"",
+        "express": "app.use((req, res, next) => {\n  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');\n  next();\n});",
+        "flask": "@app.after_request\ndef set_referrer_policy(response):\n    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'\n    return response"
+      },
+      "verify": "Re-scan with WebShield to confirm Referrer-Policy: strict-origin-when-cross-origin passes Module 02."
+    },
+    "hdr_permissions": {
+      "title": "Restrict Browser APIs with Permissions-Policy",
+      "explain": "Permissions-Policy explicitly disables sensitive browser capabilities like geolocation, camera, and microphone when not needed.",
+      "snippets": {
+        "nginx": "add_header Permissions-Policy \"geolocation=(), camera=(), microphone=()\" always;",
+        "apache": "Header always set Permissions-Policy \"geolocation=(), camera=(), microphone=()\"",
+        "express": "app.use((req, res, next) => {\n  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');\n  next();\n});",
+        "flask": "@app.after_request\ndef set_permissions_policy(response):\n    response.headers['Permissions-Policy'] = 'geolocation=(), camera=(), microphone=()'\n    return response"
+      },
+      "verify": "Run curl.exe -sI https://example.com and verify Permissions-Policy is included in responses."
+    },
+    "cookie_httponly": {
+      "title": "Add HttpOnly Flag to Cookies",
+      "explain": "HttpOnly blocks client-side scripts from accessing sensitive cookies through document.cookie.",
+      "snippets": {
+        "nginx": "# Enforce HttpOnly on proxied Set-Cookie headers\nproxy_cookie_flags ~ httponly;",
+        "apache": "# Append HttpOnly to backend Set-Cookie headers via mod_headers\nHeader edit Set-Cookie \"^(.*)$\" \"$1; HttpOnly\"",
+        "express": "res.cookie('session_id', sessionValue, {\n  httpOnly: true,\n  secure: true,\n  sameSite: 'strict',\n  path: '/'\n});",
+        "flask": "app.config['SESSION_COOKIE_HTTPONLY'] = True\n# Or per cookie:\nresponse.set_cookie('session_id', value, httponly=True, secure=True, samesite='Strict')"
+      },
+      "verify": "Inspect Set-Cookie headers with curl.exe -sI or re-scan with WebShield to verify HttpOnly is present."
+    },
+    "cookie_secure": {
+      "title": "Add Secure Flag to Cookies",
+      "explain": "The Secure attribute ensures browsers transmit cookies exclusively over encrypted HTTPS connections.",
+      "snippets": {
+        "nginx": "# Enforce Secure flag on proxied cookies\nproxy_cookie_flags ~ secure;",
+        "apache": "# Append Secure to backend Set-Cookie headers\nHeader edit Set-Cookie \"^(.*)$\" \"$1; Secure\"",
+        "express": "res.cookie('session_id', sessionValue, {\n  httpOnly: true,\n  secure: true,\n  sameSite: 'strict'\n});",
+        "flask": "app.config['SESSION_COOKIE_SECURE'] = True\n# Or per cookie:\nresponse.set_cookie('session_id', value, httponly=True, secure=True, samesite='Strict')"
+      },
+      "verify": "Re-scan your HTTPS endpoint with WebShield and confirm every Set-Cookie header carries Secure."
+    },
+    "cookie_samesite": {
+      "title": "Set SameSite=Lax or Strict on Cookies",
+      "explain": "SameSite prevents browsers from attaching session cookies to unintended cross-site requests. Never use SameSite=None without Secure.",
+      "snippets": {
+        "nginx": "# Enforce SameSite=Strict on proxied cookies\nproxy_cookie_flags ~ samesite=strict;",
+        "apache": "# Append SameSite=Strict to backend Set-Cookie headers\nHeader edit Set-Cookie \"^(.*)$\" \"$1; SameSite=Strict\"",
+        "express": "res.cookie('session_id', sessionValue, {\n  httpOnly: true,\n  secure: true,\n  sameSite: 'strict'\n});",
+        "flask": "app.config['SESSION_COOKIE_SAMESITE'] = 'Strict'\n# Or per cookie:\nresponse.set_cookie('session_id', value, httponly=True, secure=True, samesite='Strict')"
+      },
+      "verify": "Inspect Set-Cookie in browser DevTools or re-scan with WebShield to verify SameSite=Strict or SameSite=Lax."
+    },
+    "cors_reflected_credentials": {
+      "title": "Remove Arbitrary Origin Reflection with Credentials",
+      "explain": "Echoing an untrusted Origin header alongside Access-Control-Allow-Credentials: true allows malicious websites to read authenticated API responses.",
+      "snippets": {
+        "nginx": "set $cors_origin \"\";\nif ($http_origin = \"https://app.example.com\") {\n    set $cors_origin $http_origin;\n}\nadd_header Access-Control-Allow-Origin $cors_origin always;\nadd_header Vary \"Origin\" always;",
+        "apache": "SetEnvIf Origin \"^https://app\\.example\\.com$\" ALLOWED_ORIGIN=$0\nHeader always set Access-Control-Allow-Origin \"%{ALLOWED_ORIGIN}e\" env=ALLOWED_ORIGIN\nHeader always append Vary \"Origin\"",
+        "express": "const ALLOWED_ORIGINS = new Set(['https://app.example.com']);\napp.use((req, res, next) => {\n  const origin = req.headers.origin;\n  if (origin && ALLOWED_ORIGINS.has(origin)) {\n    res.setHeader('Access-Control-Allow-Origin', origin);\n    res.setHeader('Access-Control-Allow-Credentials', 'true');\n    res.setHeader('Vary', 'Origin');\n  }\n  next();\n});",
+        "flask": "ALLOWED_ORIGINS = {'https://app.example.com'}\n@app.after_request\ndef strict_cors(response):\n    origin = request.headers.get('Origin')\n    if origin in ALLOWED_ORIGINS:\n        response.headers['Access-Control-Allow-Origin'] = origin\n        response.headers['Access-Control-Allow-Credentials'] = 'true'\n        response.headers.add('Vary', 'Origin')\n    return response"
+      },
+      "verify": "Send an untrusted Origin header using curl.exe -sI -H \"Origin: https://untrusted.example\" and confirm no Access-Control-Allow-Origin is returned."
+    },
+    "cors_wildcard": {
+      "title": "Restrict Wildcard or Untrusted CORS Origins",
+      "explain": "Access-Control-Allow-Origin: * or permissive origin reflection permits any third-party site to read response data. Limit CORS to explicitly trusted origins or omit CORS headers.",
+      "snippets": {
+        "nginx": "# Only allow an explicit trusted origin when cross-origin reads are required\nset $cors_origin \"\";\nif ($http_origin = \"https://app.example.com\") {\n    set $cors_origin $http_origin;\n}\nadd_header Access-Control-Allow-Origin $cors_origin always;\nadd_header Vary \"Origin\" always;",
+        "apache": "# Remove wildcard CORS and allow only trusted origins\nHeader always unset Access-Control-Allow-Origin\nSetEnvIf Origin \"^https://app\\.example\\.com$\" ALLOWED_ORIGIN=$0\nHeader always set Access-Control-Allow-Origin \"%{ALLOWED_ORIGIN}e\" env=ALLOWED_ORIGIN",
+        "express": "const ALLOWED_ORIGINS = new Set(['https://app.example.com']);\napp.use((req, res, next) => {\n  const origin = req.headers.origin;\n  if (origin && ALLOWED_ORIGINS.has(origin)) {\n    res.setHeader('Access-Control-Allow-Origin', origin);\n    res.setHeader('Vary', 'Origin');\n  }\n  next();\n});",
+        "flask": "# Omit Access-Control-Allow-Origin unless explicitly required by a trusted origin\n@app.after_request\ndef clean_cors(response):\n    response.headers.pop('Access-Control-Allow-Origin', None)\n    return response"
+      },
+      "verify": "Re-scan with WebShield and confirm Module 04 reports no wildcard or untrusted origin reflection."
+    },
+    "methods_risky": {
+      "title": "Disable Risky HTTP Methods (PUT, DELETE, TRACE, CONNECT)",
+      "explain": "Advertising unused write or diagnostic HTTP methods increases attack surface. Restrict endpoints strictly to required methods such as GET, HEAD, and OPTIONS.",
+      "snippets": {
+        "nginx": "location / {\n    limit_except GET HEAD POST OPTIONS {\n        deny all;\n    }\n    proxy_pass http://127.0.0.1:5000;\n}",
+        "apache": "TraceEnable Off\n<Location />\n    <LimitExcept GET HEAD POST OPTIONS>\n        Require all denied\n    </LimitExcept>\n</Location>",
+        "express": "const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'OPTIONS']);\napp.use((req, res, next) => {\n  if (!ALLOWED_METHODS.has(req.method)) {\n    res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS');\n    return res.status(405).send('Method Not Allowed');\n  }\n  next();\n});",
+        "flask": "@app.route('/resource', methods=['GET', 'HEAD', 'OPTIONS'])\ndef safe_endpoint():\n    return 'OK', 200\n# Flask automatically restricts OPTIONS Allow headers to the methods listed above."
+      },
+      "verify": "Run curl.exe -sI -X OPTIONS https://example.com and verify Allow omits PUT, DELETE, TRACE, and CONNECT."
+    },
+    "exposed_env": {
+      "title": "Block Public Access to .env Files",
+      "explain": "Publicly accessible .env files leak database passwords, API keys, and signing secrets. Move environment files outside the web root and deny dotfile access.",
+      "snippets": {
+        "nginx": "# Deny access to all hidden dotfiles including /.env\nlocation ~ /\\. {\n    deny all;\n    return 404;\n}",
+        "apache": "<FilesMatch \"^\\.env\">\n    Require all denied\n</FilesMatch>\n<DirectoryMatch \"/\\.\">\n    Require all denied\n</DirectoryMatch>",
+        "express": "// Never serve the repo root with express.static('.'); serve only ./public\napp.use('/static', express.static('public', { dotfiles: 'deny' }));\napp.use((req, res, next) => {\n  if (req.path.includes('/.env')) return res.status(404).end();\n  next();\n});",
+        "flask": "# Keep .env outside static/ and reject dotfile routes explicitly\n@app.before_request\ndef block_dotfiles():\n    if '/.' in request.path:\n        return 'Not Found', 404"
+      },
+      "verify": "Run curl.exe -sI https://example.com/.env and confirm HTTP 404, then re-scan with WebShield and rotate any exposed secrets."
+    },
+    "exposed_git": {
+      "title": "Block Public Access to .git Metadata",
+      "explain": "An exposed .git directory can allow outsiders to inspect repository metadata and reconstruct application source code.",
+      "snippets": {
+        "nginx": "location ~ /\\.git {\n    deny all;\n    return 404;\n}",
+        "apache": "<DirectoryMatch \"^/.*/\\.git/\">\n    Require all denied\n</DirectoryMatch>",
+        "express": "app.use(express.static('public', { dotfiles: 'deny' }));\napp.use((req, res, next) => {\n  if (req.path.startsWith('/.git')) return res.status(404).end();\n  next();\n});",
+        "flask": "# Deploy release artifacts without .git, or block dot-directories:\n@app.before_request\ndef block_git():\n    if request.path.startswith('/.git'):\n        return 'Not Found', 404"
+      },
+      "verify": "Run curl.exe -sI https://example.com/.git/config and confirm HTTP 404."
+    },
+    "exposed_phpinfo": {
+      "title": "Remove or Block phpinfo.php Diagnostics",
+      "explain": "phpinfo() pages expose full PHP configuration, environment variables, loaded extensions, and server filesystem paths.",
+      "snippets": {
+        "nginx": "location ~* ^/phpinfo\\.php$ {\n    deny all;\n    return 404;\n}",
+        "apache": "<Files \"phpinfo.php\">\n    Require all denied\n</Files>",
+        "express": "// Delete diagnostic scripts from public folders and return 404 if requested\napp.get('/phpinfo.php', (req, res) => res.status(404).end());",
+        "flask": "# Remove any diagnostic dump files from deployment directories.\n@app.route('/phpinfo.php')\ndef block_phpinfo():\n    return 'Not Found', 404"
+      },
+      "verify": "Delete the diagnostic file from the web root and verify curl.exe -sI https://example.com/phpinfo.php returns 404."
+    },
+    "exposed_server_status": {
+      "title": "Restrict /server-status to Localhost or Admin Subnet",
+      "explain": "Publicly accessible server-status endpoints leak live client requests, worker metrics, and internal virtual host names.",
+      "snippets": {
+        "nginx": "location = /server-status {\n    allow 127.0.0.1;\n    allow 203.0.113.0/24;\n    deny all;\n}",
+        "apache": "<Location \"/server-status\">\n    SetHandler server-status\n    Require local\n    Require ip 203.0.113.0/24\n</Location>",
+        "express": "// Restrict status endpoints to an internal monitoring network\napp.get('/server-status', (req, res) => {\n  if (req.ip !== '127.0.0.1') return res.status(404).end();\n  res.json({ status: 'ok' });\n});",
+        "flask": "# Do not expose internal health/status dumps publicly without authentication or IP restriction\n@app.route('/server-status')\ndef restricted_status():\n    return 'Not Found', 404"
+      },
+      "verify": "Request /server-status from an external address and confirm HTTP 403 or 404."
+    },
+    "exposed_admin": {
+      "title": "Protect Administrative Endpoints",
+      "explain": "Publicly reachable /admin interfaces invite automated credential attacks. Require strong authentication and restrict access by network allowlist or VPN.",
+      "snippets": {
+        "nginx": "location /admin {\n    allow 203.0.113.0/24;\n    deny all;\n    proxy_pass http://127.0.0.1:5000;\n}",
+        "apache": "<Location \"/admin\">\n    Require ip 203.0.113.0/24\n</Location>",
+        "express": "app.use('/admin', (req, res, next) => {\n  if (!req.user || !req.user.isAdmin) {\n    return res.status(403).send('Forbidden');\n  }\n  next();\n});",
+        "flask": "from flask import abort\n@app.route('/admin')\ndef admin_panel():\n    if not is_authenticated_admin():\n        abort(403)\n    return render_template('admin.html')"
+      },
+      "verify": "Test /admin unauthenticated and confirm it returns 401/403 or redirects to a login screen rather than returning HTTP 200."
+    },
+    "missing_security_txt": {
+      "title": "Publish /.well-known/security.txt (RFC 9116)",
+      "explain": "Publishing a security.txt file gives external security researchers a clear, verified contact address and policy for reporting issues.",
+      "snippets": {
+        "nginx": "location = /.well-known/security.txt {\n    default_type text/plain;\n    return 200 \"Contact: mailto:security@example.com\\nExpires: 2027-12-31T23:59:59Z\\nPreferred-Languages: en\\n\";\n}",
+        "apache": "# Place static file at DocumentRoot/.well-known/security.txt:\n# Contact: mailto:security@example.com\n# Expires: 2027-12-31T23:59:59Z\n<Location \"/.well-known/security.txt\">\n    ForceType text/plain\n</Location>",
+        "express": "app.get('/.well-known/security.txt', (req, res) => {\n  res.type('text/plain').send(\n    'Contact: mailto:security@example.com\\nExpires: 2027-12-31T23:59:59Z\\n'\n  );\n});",
+        "flask": "@app.route('/.well-known/security.txt')\ndef security_txt():\n    body = 'Contact: mailto:security@example.com\\nExpires: 2027-12-31T23:59:59Z\\n'\n    return body, 200, {'Content-Type': 'text/plain; charset=utf-8'}"
+      },
+      "verify": "Run curl.exe -s https://example.com/.well-known/security.txt and confirm HTTP 200 with Contact and Expires fields."
+    },
+    "banner_server": {
+      "title": "Suppress Exact Version Numbers in Server Header",
+      "explain": "Advertising exact web server versions helps automated scanners match your server to known CVE lists. Configure minimal server tokens.",
+      "snippets": {
+        "nginx": "# Place inside http {} block in nginx.conf\nserver_tokens off;",
+        "apache": "# Suppress Apache version and OS strings\nServerTokens Prod\nServerSignature Off",
+        "express": "// Strip or replace upstream Server headers at your reverse proxy;\n// Disable Express framework header:\napp.disable('x-powered-by');",
+        "flask": "# Run Flask behind Gunicorn/Nginx with server_tokens off rather than dev server.\n# If overriding header in app:\n@app.after_request\ndef sanitize_server(response):\n    response.headers['Server'] = 'WebShield-App'\n    return response"
+      },
+      "verify": "Run curl.exe -sI https://example.com and confirm the Server header contains no version numbers."
+    },
+    "banner_framework": {
+      "title": "Strip X-Powered-By and Generator Headers",
+      "explain": "Headers such as X-Powered-By, X-AspNet-Version, and X-Generator reveal backend languages and frameworks unnecessarily.",
+      "snippets": {
+        "nginx": "proxy_hide_header X-Powered-By;\nproxy_hide_header X-AspNet-Version;\nproxy_hide_header X-Generator;",
+        "apache": "Header always unset X-Powered-By\nHeader always unset X-AspNet-Version\nHeader always unset X-Generator",
+        "express": "// Remove X-Powered-By: Express automatically\napp.disable('x-powered-by');",
+        "flask": "@app.after_request\ndef strip_powered_by(response):\n    response.headers.pop('X-Powered-By', None)\n    response.headers.pop('X-Generator', None)\n    return response"
+      },
+      "verify": "Run curl.exe -sI https://example.com and confirm X-Powered-By, X-AspNet-Version, and X-Generator do not appear."
+    },
+    "forms_csrf_missing": {
+      "title": "Add Anti-CSRF Tokens to POST Forms",
+      "explain": "Every state-changing HTML POST form must include and validate a per-session cryptographic CSRF token so external sites cannot forge requests.",
+      "snippets": {
+        "nginx": "# Primary CSRF token validation belongs in the application layer.\n# Defense in depth: verify Origin matches your domain on POST requests:\nif ($request_method = POST) {\n    set $bad_origin 0;\n    if ($http_origin !~* \"^https://example\\.com$\") { set $bad_origin 1; }\n}",
+        "apache": "# Primary CSRF token validation belongs in the application layer.\n# Defense in depth: enforce SameSite cookies and reject mismatched Origin:\n<If \"%{REQUEST_METHOD} == 'POST' && %{HTTP:Origin} != '' && %{HTTP:Origin} != 'https://example.com'\">\n    Require all denied\n</If>",
+        "express": "// Use an active CSRF middleware such as csrf-csrf (double-submit cookie)\nconst { doubleCsrf } = require('csrf-csrf');\nconst { generateCsrfToken, doubleCsrfProtection } = doubleCsrf({ getSecret: () => process.env.CSRF_SECRET });\napp.use(doubleCsrfProtection);\n// Render <input type=\"hidden\" name=\"csrf_token\" value=\"${generateCsrfToken(req, res)}\">",
+        "flask": "from flask_wtf.csrf import CSRFProtect\napp.config['SECRET_KEY'] = os.environ['SECRET_KEY']\ncsrf = CSRFProtect(app)\n# Inside Jinja2 POST <form>:\n# <input type=\"hidden\" name=\"csrf_token\" value=\"{{ csrf_token() }}\">"
+      },
+      "verify": "Submit the form without a valid csrf_token and confirm the server rejects it with HTTP 400 or 403."
+    },
+    "forms_unencoded_reflection": {
+      "title": "Contextually HTML-Encode Reflected Input",
+      "explain": "User-controlled query parameters appeared unescaped inside HTML responses. Always encode untrusted data using template auto-escaping before rendering.",
+      "snippets": {
+        "nginx": "# HTML escaping belongs in the application template engine.\n# Defense in depth: restrict script execution with a strict CSP header:\nadd_header Content-Security-Policy \"default-src 'self'\" always;",
+        "apache": "# HTML escaping belongs in the application template engine.\n# Defense in depth: restrict script execution with a strict CSP header:\nHeader always set Content-Security-Policy \"default-src 'self'\"",
+        "express": "// Use template auto-escaping (EJS <%= val %>, Pug #{val}) or escape explicitly:\nfunction escapeHtml(str) {\n  return String(str).replace(/[&<>\"']/g, (c) => (\n    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]\n  ));\n}\nres.send(`<div id=\"echo\">${escapeHtml(req.query.q || '')}</div>`);",
+        "flask": "from markupsafe import escape\nfrom flask import render_template, request\n# Jinja2 templates autoescape {{ value }} by default; never mark untrusted input |safe.\nsafe_q = escape(request.args.get('q', ''))"
+      },
+      "verify": "Re-scan with WebShield and confirm Module 07 reports the benign canary as safely HTML-encoded."
+    }
+  }
+}

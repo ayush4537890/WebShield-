@@ -10,6 +10,8 @@ from typing import Any
 
 import config
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget, SafeRequestError, safe_request
 
 MODULE_ID = '05_exposed_paths'
@@ -70,6 +72,8 @@ def run_audit(
     target_url: str,
     initial_response: Any,  # noqa: ARG001 - consistent module interface
     budget: RequestBudget,
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Run Custom-404 baseline capture followed by rate-limited sensitive path checks."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -83,6 +87,13 @@ def run_audit(
     info_paths = list(paths_cfg.get('info', ['/robots.txt', '/.well-known/security.txt']))
 
     probe_base = _resolve_probe_base(target_url)
+    path_issue_map = {
+        '/.env': 'exposed_env',
+        '/.git/config': 'exposed_git',
+        '/phpinfo.php': 'exposed_phpinfo',
+        '/server-status': 'exposed_server_status',
+        '/admin': 'exposed_admin',
+    }
 
     # 1. Custom-404 baseline check BEFORE sensitive paths
     nonce_segment = f'webshield-nonexistent-{uuid.uuid4().hex[:10]}'
@@ -92,19 +103,23 @@ def run_audit(
     baseline_snippet = ''
     baseline_error: str | None = None
 
+    emit_log(log, 'info', f'Running Custom-404 baseline probe under {probe_base}')
     try:
         baseline_resp = safe_request('GET', baseline_url, budget, follow_redirects=False)
         baseline_status = baseline_resp.status_code
         baseline_body = baseline_resp.text or ''
         baseline_length = len(baseline_body)
         baseline_snippet = _normalize_snippet(baseline_body, nonce_segment)
+        emit_log(log, 'info', f'Baseline 404 probe returned status {baseline_status}')
     except SafeRequestError as exc:
         baseline_error = str(exc)
+        emit_log(log, 'warn', f'Baseline 404 probe failed: {exc}')
 
     exposed_critical: list[str] = []
     exposed_medium: list[str] = []
     soft_404_filtered: list[str] = []
     info_found: list[str] = []
+    issue_keys: list[str] = []
     probe_details: dict[str, dict[str, Any]] = {}
     findings: list[str] = [
         (
@@ -120,9 +135,11 @@ def run_audit(
         + [(p, 'info') for p in info_paths]
     )
 
+    emit_log(log, 'info', f'Probing {len(all_probes)} sensitive and informational paths with rate limiting')
     for probe_path, tier in all_probes:
         if budget.remaining <= 0:
             findings.append('Stopped remaining path probes because scan request budget reached its cap.')
+            emit_log(log, 'warn', 'Path probing stopped early because request budget reached cap')
             break
 
         if config.PATH_PROBE_DELAY > 0:
@@ -171,10 +188,16 @@ def run_audit(
         if is_exposed_200:
             if tier == 'critical':
                 exposed_critical.append(probe_path)
+                if probe_path in path_issue_map:
+                    issue_keys.append(path_issue_map[probe_path])
                 findings.append(f'CRITICAL exposure: {probe_path} is publicly accessible (HTTP 200, {len(body)} bytes).')
+                emit_log(log, 'error', f'Exposed critical path detected: {probe_path}')
             elif tier == 'medium':
                 exposed_medium.append(probe_path)
+                if probe_path in path_issue_map:
+                    issue_keys.append(path_issue_map[probe_path])
                 findings.append(f'Medium exposure: administrative route {probe_path} returned HTTP 200.')
+                emit_log(log, 'warn', f'Exposed administrative route detected: {probe_path}')
             else:
                 info_found.append(probe_path)
                 if probe_path == '/.well-known/security.txt':
@@ -188,6 +211,7 @@ def run_audit(
         )
 
     if '/.well-known/security.txt' not in info_found:
+        issue_keys.append('missing_security_txt')
         findings.append('Optional security hygiene: /.well-known/security.txt was not found (recommended for vulnerability disclosure).')
 
     if not exposed_critical and not exposed_medium:
@@ -241,5 +265,6 @@ def run_audit(
             'exposed_medium': exposed_medium,
             'info_paths_found': info_found,
             'probes': probe_details,
+            'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
         },
     )

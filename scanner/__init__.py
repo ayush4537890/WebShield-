@@ -1,4 +1,4 @@
-"""WebShield non-intrusive security scanner package."""
+"""WebShield non-intrusive security scanner package and knowledge loaders."""
 
 from __future__ import annotations
 
@@ -7,13 +7,30 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-KNOWLEDGE_PATH = Path(__file__).resolve().parent.parent / 'rules' / 'knowledge.json'
+RULES_DIR = Path(__file__).resolve().parent.parent / 'rules'
+KNOWLEDGE_PATH = RULES_DIR / 'knowledge.json'
+CONCEPTS_PATH = RULES_DIR / 'concepts.json'
+FIXES_PATH = RULES_DIR / 'fixes.json'
 
 
 @lru_cache(maxsize=1)
 def load_knowledge() -> dict[str, Any]:
-    """Load and cache the rules/knowledge.json metadata."""
+    """Load and cache rules/knowledge.json metadata."""
     with KNOWLEDGE_PATH.open('r', encoding='utf-8') as handle:
+        return json.load(handle)
+
+
+@lru_cache(maxsize=1)
+def load_concepts() -> dict[str, Any]:
+    """Load and cache rules/concepts.json Learn-the-Concept explainers and glossary."""
+    with CONCEPTS_PATH.open('r', encoding='utf-8') as handle:
+        return json.load(handle)
+
+
+@lru_cache(maxsize=1)
+def load_fixes() -> dict[str, Any]:
+    """Load and cache rules/fixes.json 4-stack remediation snippets."""
+    with FIXES_PATH.open('r', encoding='utf-8') as handle:
         return json.load(handle)
 
 

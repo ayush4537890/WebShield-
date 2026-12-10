@@ -1,0 +1,405 @@
+/* WebShield v2.0 — Progressive Live SSE Audit Console */
+
+(function () {
+  'use strict';
+
+  if (typeof window.fetch !== 'function' || typeof window.EventSource !== 'function') {
+    return;
+  }
+
+  const scanForm = document.getElementById('scan-form');
+  const targetInput = document.getElementById('target-url-input');
+  const authCheckbox = document.getElementById('authorized-checkbox');
+  const submitBtn = document.getElementById('run-audit-btn');
+  const feedbackEl = document.getElementById('form-feedback');
+
+  const liveConsole = document.getElementById('live-console');
+  const statusTag = document.getElementById('live-status-tag');
+  const targetDisplay = document.getElementById('live-target-display');
+  const counterEl = document.getElementById('live-counter');
+  const logPane = document.getElementById('live-log-pane');
+  const jumpLatestBtn = document.getElementById('jump-latest-btn');
+  const liveAnnouncer = document.getElementById('live-announcer');
+  const statusBanner = document.getElementById('live-status-banner');
+  const statusBannerText = document.getElementById('live-status-banner-text');
+  const statusBannerAction = document.getElementById('live-status-banner-action');
+
+  if (!scanForm || !targetInput || !authCheckbox || !liveConsole || !logPane) {
+    return;
+  }
+
+  if (scanForm.dataset.serverless === '1') {
+    return;
+  }
+
+  scanForm.dataset.liveEnhanced = '1';
+
+  const MAX_LOG_LINES = 500;
+  const STATE_LABELS = {
+    pending: '[..]',
+    running: '[~~]',
+    PASS: '[ok]',
+    WARN: '[!!]',
+    FAIL: '[xx]',
+    INFO: '[ii]',
+    ERROR: '[er]',
+  };
+
+  let activeSource = null;
+  let elapsedTimer = null;
+  let startedAtMs = 0;
+  let completedCount = 0;
+  let totalCount = 7;
+  let requestsUsed = 0;
+  let userScrolledUp = false;
+  let terminalReached = false;
+
+  function setFeedback(msg) {
+    if (feedbackEl) {
+      feedbackEl.textContent = msg || '';
+    }
+  }
+
+  function resetSubmitButton() {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'run security audit';
+    }
+  }
+
+  function formatElapsed(ms) {
+    const totalTenths = Math.max(0, Math.floor(ms / 100));
+    const tenths = totalTenths % 10;
+    const totalSecs = Math.floor(totalTenths / 10);
+    const secs = totalSecs % 60;
+    const mins = Math.floor(totalSecs / 60);
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return mm + ':' + ss + '.' + tenths;
+  }
+
+  function updateCounter() {
+    if (!counterEl) {
+      return;
+    }
+    const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+    const elapsedStr = startedAtMs ? formatElapsed(Date.now() - startedAtMs) : '00:00.0';
+    counterEl.textContent =
+      completedCount + '/' + totalCount + ' checks · ' + pct + '% · requests ' +
+      requestsUsed + '/20 · ' + elapsedStr;
+  }
+
+  function updateSegment(moduleId, stateKey, cssModifier) {
+    const seg = liveConsole.querySelector('[data-segment="' + moduleId + '"]');
+    if (!seg) {
+      return;
+    }
+    seg.className = 'segment-item' + (cssModifier ? ' segment-item--' + cssModifier : '');
+    const stateEl = seg.querySelector('.segment-item__state');
+    if (stateEl) {
+      stateEl.textContent = STATE_LABELS[stateKey] || '[..]';
+    }
+  }
+
+  function resetConsole(targetUrl) {
+    if (activeSource) {
+      activeSource.close();
+      activeSource = null;
+    }
+    if (elapsedTimer) {
+      window.clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    }
+    terminalReached = false;
+    userScrolledUp = false;
+    completedCount = 0;
+    totalCount = 7;
+    requestsUsed = 0;
+    startedAtMs = Date.now();
+
+    liveConsole.hidden = false;
+    if (statusTag) {
+      statusTag.textContent = '[RUNNING]';
+      statusTag.className = 'pill-tag pill-tag--warn';
+    }
+    if (targetDisplay) {
+      targetDisplay.textContent = '> target: ' + targetUrl;
+    }
+    if (statusBanner) {
+      statusBanner.hidden = true;
+      statusBanner.className = 'live-status-banner';
+    }
+    if (jumpLatestBtn) {
+      jumpLatestBtn.hidden = true;
+    }
+    logPane.textContent = '';
+
+    const segments = liveConsole.querySelectorAll('[data-segment]');
+    segments.forEach(function (seg) {
+      const modId = seg.getAttribute('data-segment');
+      updateSegment(modId, 'pending', '');
+    });
+
+    updateCounter();
+    elapsedTimer = window.setInterval(updateCounter, 100);
+  }
+
+  function appendLog(level, message) {
+    const line = document.createElement('div');
+    line.className = 'live-log__line';
+
+    const tsSpan = document.createElement('span');
+    tsSpan.className = 'live-log__ts';
+    tsSpan.textContent = '[' + formatElapsed(Date.now() - startedAtMs) + ']';
+
+    const lvlSpan = document.createElement('span');
+    const normLevel = level === 'warn' || level === 'error' ? level : 'info';
+    lvlSpan.className = 'live-log__lvl live-log__lvl--' + normLevel;
+    lvlSpan.textContent = normLevel === 'error' ? 'ERR' : normLevel.toUpperCase();
+
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = '> ' + message;
+
+    line.appendChild(tsSpan);
+    line.appendChild(lvlSpan);
+    line.appendChild(msgSpan);
+    logPane.appendChild(line);
+
+    while (logPane.children.length > MAX_LOG_LINES) {
+      logPane.removeChild(logPane.firstElementChild);
+    }
+
+    if (!userScrolledUp) {
+      logPane.scrollTop = logPane.scrollHeight;
+    }
+  }
+
+  logPane.addEventListener('scroll', function () {
+    const distanceFromBottom = logPane.scrollHeight - logPane.scrollTop - logPane.clientHeight;
+    userScrolledUp = distanceFromBottom > 24;
+    if (jumpLatestBtn) {
+      jumpLatestBtn.hidden = !userScrolledUp;
+    }
+  });
+
+  if (jumpLatestBtn) {
+    jumpLatestBtn.addEventListener('click', function () {
+      userScrolledUp = false;
+      logPane.scrollTop = logPane.scrollHeight;
+      jumpLatestBtn.hidden = true;
+    });
+  }
+
+  function stopTimersAndSource() {
+    if (activeSource) {
+      activeSource.close();
+      activeSource = null;
+    }
+    if (elapsedTimer) {
+      window.clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    }
+  }
+
+  function showBannerError(message, actionLabel, onClickFn, hrefUrl) {
+    if (!statusBanner || !statusBannerText || !statusBannerAction) {
+      return;
+    }
+    statusBanner.hidden = false;
+    statusBanner.className = 'live-status-banner live-status-banner--error';
+    statusBannerText.textContent = message;
+    statusBannerAction.textContent = '';
+
+    if (hrefUrl) {
+      const link = document.createElement('a');
+      link.className = 'btn btn--secondary';
+      link.href = hrefUrl;
+      link.textContent = actionLabel;
+      statusBannerAction.appendChild(link);
+    } else if (onClickFn) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn--secondary';
+      btn.textContent = actionLabel;
+      btn.addEventListener('click', onClickFn);
+      statusBannerAction.appendChild(btn);
+    }
+  }
+
+  function connectStream(streamUrl) {
+    const source = new window.EventSource(streamUrl);
+    activeSource = source;
+
+    source.addEventListener('scan_started', function (evt) {
+      const data = JSON.parse(evt.data);
+      if (Array.isArray(data.modules) && data.modules.length > 0) {
+        totalCount = data.modules.length;
+      }
+      appendLog('info', 'audit session started for ' + (data.target_url || 'target'));
+      updateCounter();
+    });
+
+    source.addEventListener('module_started', function (evt) {
+      const data = JSON.parse(evt.data);
+      updateSegment(data.module_id, 'running', 'running');
+      appendLog('info', 'starting check ' + data.index + '/' + data.total + ': ' + data.module_name);
+    });
+
+    source.addEventListener('log', function (evt) {
+      const data = JSON.parse(evt.data);
+      appendLog(data.level || 'info', data.message || '');
+    });
+
+    source.addEventListener('module_finished', function (evt) {
+      const data = JSON.parse(evt.data);
+      completedCount = Math.max(completedCount, Number(data.index || 0));
+      requestsUsed = Number(data.requests_used || requestsUsed);
+      const status = String(data.status || 'INFO').toUpperCase();
+      updateSegment(data.module_id, status, status.toLowerCase());
+      updateCounter();
+
+      if (liveAnnouncer) {
+        liveAnnouncer.textContent =
+          'Check ' + data.index + ' of ' + data.total + ' finished: ' +
+          data.module_id.replace(/_/g, ' ') + ', ' + status.toLowerCase();
+      }
+    });
+
+    source.addEventListener('scan_finished', function (evt) {
+      const data = JSON.parse(evt.data);
+      terminalReached = true;
+      requestsUsed = Number(data.requests_used || requestsUsed);
+      stopTimersAndSource();
+      updateCounter();
+
+      if (statusTag) {
+        statusTag.textContent = '[DONE]';
+        statusTag.className = 'pill-tag pill-tag--pass';
+      }
+
+      const msg =
+        '> done: grade ' + data.grade + ' (' + data.score + '/100) - opening results...';
+      appendLog('info', msg.slice(2));
+
+      if (statusBanner && statusBannerText && statusBannerAction) {
+        statusBanner.hidden = false;
+        statusBanner.className = 'live-status-banner';
+        statusBannerText.textContent = msg;
+        statusBannerAction.textContent = '';
+
+        const openLink = document.createElement('a');
+        openLink.className = 'btn btn--primary';
+        openLink.href = data.result_url;
+        openLink.textContent = 'open results now';
+        statusBannerAction.appendChild(openLink);
+      }
+
+      const reduceMotion =
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotion) {
+        window.location.assign(data.result_url);
+      } else {
+        window.setTimeout(function () {
+          window.location.assign(data.result_url);
+        }, 800);
+      }
+    });
+
+    source.addEventListener('scan_error', function (evt) {
+      const data = JSON.parse(evt.data);
+      terminalReached = true;
+      stopTimersAndSource();
+      resetSubmitButton();
+
+      if (statusTag) {
+        statusTag.textContent = '[FAILED]';
+        statusTag.className = 'pill-tag pill-tag--fail';
+      }
+
+      const errText = data.message || 'Audit could not be completed.';
+      appendLog('error', errText);
+      showBannerError('> error: ' + errText, 'try again', function () {
+        liveConsole.hidden = true;
+        targetInput.focus();
+      });
+    });
+
+    source.onerror = function () {
+      if (terminalReached) {
+        return;
+      }
+      if (source.readyState === window.EventSource.CONNECTING) {
+        return;
+      }
+      if (source.readyState === window.EventSource.CLOSED) {
+        stopTimersAndSource();
+        resetSubmitButton();
+        if (statusTag) {
+          statusTag.textContent = '[FAILED]';
+          statusTag.className = 'pill-tag pill-tag--fail';
+        }
+        appendLog('warn', 'connection lost before stream completed; check history for saved scan.');
+        showBannerError(
+          '> connection lost — the background scan may still finish and save.',
+          'view history',
+          null,
+          '/history'
+        );
+      }
+    };
+  }
+
+  scanForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+
+    const rawUrl = targetInput.value.trim();
+    if (!rawUrl) {
+      setFeedback('> error: please enter an http:// or https:// target URL.');
+      targetInput.focus();
+      return;
+    }
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      setFeedback('> error: URL must begin with http:// or https://.');
+      targetInput.focus();
+      return;
+    }
+    if (!authCheckbox.checked) {
+      setFeedback('> error: confirm authorization checkbox before running an audit.');
+      authCheckbox.focus();
+      return;
+    }
+
+    setFeedback('');
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'starting live audit...';
+    }
+
+    window
+      .fetch('/scan/start', {
+        method: 'POST',
+        body: new window.FormData(scanForm),
+      })
+      .then(function (resp) {
+        return resp.json().then(function (body) {
+          return { status: resp.status, body: body };
+        });
+      })
+      .then(function (res) {
+        if (!res.body || !res.body.ok) {
+          resetSubmitButton();
+          setFeedback('> error: ' + ((res.body && res.body.error) || 'unable to start scan.'));
+          return;
+        }
+        if (submitBtn) {
+          submitBtn.textContent = 'running live checks...';
+        }
+        resetConsole(rawUrl);
+        connectStream(res.body.stream_url);
+      })
+      .catch(function () {
+        resetSubmitButton();
+        setFeedback('> error: network error starting audit stream.');
+      });
+  });
+})();

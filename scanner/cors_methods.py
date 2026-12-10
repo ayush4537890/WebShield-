@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget, SafeRequestError, safe_request
 
 MODULE_ID = '04_cors_methods'
@@ -25,6 +27,8 @@ def run_audit(
     target_url: str,
     initial_response: Any,  # noqa: ARG001 - consistent module interface
     budget: RequestBudget,
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Check Access-Control-Allow-* CORS posture and risky methods advertised by OPTIONS."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -33,6 +37,7 @@ def run_audit(
     default_remediation = list(knowledge.get('remediation', []))
 
     findings: list[str] = []
+    issue_keys: list[str] = []
     evidence: dict[str, Any] = {'audit_origin': AUDIT_ORIGIN}
 
     permissive_cors = False
@@ -40,6 +45,7 @@ def run_audit(
     risky_methods_found: list[str] = []
 
     # 1. Safe CORS check
+    emit_log(log, 'info', f'Probing CORS response with untrusted Origin: {AUDIT_ORIGIN}')
     try:
         cors_resp = safe_request(
             'GET',
@@ -58,11 +64,13 @@ def run_audit(
         if acao == AUDIT_ORIGIN and creds_true:
             critical_cors = True
             permissive_cors = True
+            issue_keys.append('cors_reflected_credentials')
             findings.append(
                 f'Critical CORS flaw: arbitrary Origin "{AUDIT_ORIGIN}" is reflected alongside Access-Control-Allow-Credentials: true.'
             )
         elif acao == AUDIT_ORIGIN:
             permissive_cors = True
+            issue_keys.append('cors_wildcard')
             findings.append(
                 f'Permissive CORS policy: arbitrary Origin "{AUDIT_ORIGIN}" is reflected in Access-Control-Allow-Origin.'
             )
@@ -70,10 +78,12 @@ def run_audit(
             permissive_cors = True
             if creds_true:
                 critical_cors = True
+                issue_keys.append('cors_reflected_credentials')
                 findings.append(
                     'Permissive CORS wildcard Access-Control-Allow-Origin: * combined with Access-Control-Allow-Credentials: true.'
                 )
             else:
+                issue_keys.append('cors_wildcard')
                 findings.append('Wildcard CORS header Access-Control-Allow-Origin: * allows any third-party origin to read responses.')
         elif acao:
             findings.append(f'CORS header restricts allowed origin to "{acao}".')
@@ -84,6 +94,7 @@ def run_audit(
         findings.append(f'CORS probe did not complete: {exc}')
 
     # 2. Safe OPTIONS check
+    emit_log(log, 'info', 'Sending safe OPTIONS request to inspect advertised HTTP methods')
     try:
         opt_resp = safe_request('OPTIONS', target_url, budget)
         allow_hdr = _get_header_ci(opt_resp.headers, 'Allow')
@@ -101,9 +112,11 @@ def run_audit(
         }
 
         if risky_methods_found:
+            issue_keys.append('methods_risky')
             findings.append(
                 f'OPTIONS response advertises risky HTTP method(s): {", ".join(risky_methods_found)}.'
             )
+            emit_log(log, 'warn', f'OPTIONS advertised risky HTTP method(s): {", ".join(risky_methods_found)}')
         elif advertised:
             findings.append(f'Allowed HTTP methods are restricted to safe set: {", ".join(advertised)}.')
         else:
@@ -131,6 +144,7 @@ def run_audit(
         summary = 'CORS configuration and allowed HTTP methods adhere to least-privilege defaults.'
         remediation = []
 
+    evidence['issue_keys'] = normalize_issue_keys(MODULE_ID, issue_keys)
     return build_result(
         module_id=MODULE_ID,
         module_name=module_name,

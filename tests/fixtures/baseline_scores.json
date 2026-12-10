@@ -1,0 +1,70 @@
+{
+  "demo_weak": {
+    "score": 0,
+    "grade": "F",
+    "modules": {
+      "01_tls_ssl": {
+        "status": "FAIL",
+        "score_deduction": 20
+      },
+      "02_http_headers": {
+        "status": "FAIL",
+        "score_deduction": 20
+      },
+      "03_cookie_security": {
+        "status": "FAIL",
+        "score_deduction": 20
+      },
+      "04_cors_methods": {
+        "status": "FAIL",
+        "score_deduction": 20
+      },
+      "05_exposed_paths": {
+        "status": "FAIL",
+        "score_deduction": 20
+      },
+      "06_version_disclosure": {
+        "status": "WARN",
+        "score_deduction": 10
+      },
+      "07_forms_hygiene": {
+        "status": "FAIL",
+        "score_deduction": 20
+      }
+    }
+  },
+  "demo_secure": {
+    "score": 95,
+    "grade": "A",
+    "modules": {
+      "01_tls_ssl": {
+        "status": "WARN",
+        "score_deduction": 5
+      },
+      "02_http_headers": {
+        "status": "PASS",
+        "score_deduction": 0
+      },
+      "03_cookie_security": {
+        "status": "PASS",
+        "score_deduction": 0
+      },
+      "04_cors_methods": {
+        "status": "PASS",
+        "score_deduction": 0
+      },
+      "05_exposed_paths": {
+        "status": "PASS",
+        "score_deduction": 0
+      },
+      "06_version_disclosure": {
+        "status": "PASS",
+        "score_deduction": 0
+      },
+      "07_forms_hygiene": {
+        "status": "PASS",
+        "score_deduction": 0
+      }
+    }
+  }
+}

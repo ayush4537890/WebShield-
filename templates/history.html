@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% from "_partials/grade_pill.html" import grade_pill %}
+
+{% block title %}Scan History — WebShield v2.0{% endblock %}
+
+{% block content %}
+<section aria-labelledby="history-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span id="history-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>history/scans
+      </span>
+      <span class="pill-tag">[{% if stats.total == 0 %}EMPTY{% else %}{{ total }} SCANS{% endif %}]</span>
+    </div>
+
+    <div class="terminal-card__body">
+      {% if banner_msg %}
+      <div class="alert-banner" role="status">&gt; {{ banner_msg }}</div>
+      {% endif %}
+
+      <div class="stats-strip" aria-label="History summary statistics">
+        <div class="stat-card">
+          <span class="stat-card__label">total_scans</span>
+          <span class="stat-card__value">{{ stats.total }}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">average_score</span>
+          <span class="stat-card__value">{% if stats.average_score is not none %}{{ stats.average_score }}{% else %}--{% endif %}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">latest_scan</span>
+          <span class="stat-card__value" style="font-family: var(--font-mono); font-size: 0.85rem;">
+            {{ stats.latest_scan_at or 'none yet' }}
+          </span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">grade_distribution</span>
+          <div class="grade-dist">
+            {% for g in ('A', 'B', 'C', 'D', 'F') %}
+            {% set gcount = stats.grade_counts.get(g, 0) %}
+            {% set pct = ((gcount * 100) // stats.total) if stats.total > 0 else 0 %}
+            <div class="grade-dist__row">
+              <span>{{ g }}</span>
+              <div class="grade-dist__track">
+                <div class="grade-dist__bar" style="--bar-pct: {{ pct }}%;"></div>
+              </div>
+              <span>{{ gcount }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <form class="filter-form" method="GET" action="{{ url_for('scan_history') }}">
+        <div class="filter-field">
+          <label class="field-label" for="history-q">search target URL</label>
+          <input
+            id="history-q"
+            class="filter-input"
+            type="text"
+            name="q"
+            value="{{ q }}"
+            maxlength="200"
+            placeholder="e.g. demo-weak or example.com"
+          >
+        </div>
+        <div class="filter-field filter-field--grade">
+          <label class="field-label" for="history-grade">grade</label>
+          <select id="history-grade" class="filter-select" name="grade">
+            <option value="">All</option>
+            {% for g in ('A', 'B', 'C', 'D', 'F') %}
+            <option value="{{ g }}" {% if grade == g %}selected{% endif %}>{{ g }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button class="btn btn--primary" type="submit">[apply]</button>
+        <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">[reset]</a>
+      </form>
+
+      {% if scans %}
+      <div class="history-table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>target</th>
+              <th>grade</th>
+              <th>score</th>
+              <th>P/W/F/I</th>
+              <th>scanned_at</th>
+              <th>actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in scans %}
+            <tr>
+              <td data-label="#">#{{ s.id }}</td>
+              <td data-label="target">
+                <span class="history-target" title="{{ s.target_url }}">{{ s.target_url }}</span>
+              </td>
+              <td data-label="grade">{{ grade_pill(s.grade) }}</td>
+              <td data-label="score">{{ s.score }}/100</td>
+              <td data-label="P/W/F/I">
+                {{ s.summary_counts.get('pass', 0) }}/{{ s.summary_counts.get('warn', 0) }}/{{ s.summary_counts.get('fail', 0) }}/{{ s.summary_counts.get('info', 0) }}
+              </td>
+              <td data-label="scanned_at">
+                <time datetime="{{ s.created_at }}">{{ s.created_at }}</time>
+              </td>
+              <td data-label="actions">
+                <div class="history-actions">
+                  <a class="mini-btn" href="{{ url_for('scan_results', scan_id=s.id) }}">[view]</a>
+                  <a class="mini-btn" href="{{ url_for('download_report_pdf', scan_id=s.id) }}">[pdf]</a>
+                  <a class="mini-btn" href="{{ url_for('download_report_html', scan_id=s.id) }}">[html]</a>
+                  <a class="mini-btn" href="{{ url_for('download_report_json', scan_id=s.id) }}">[json]</a>
+                  <a class="mini-btn" href="{{ url_for('index', target=s.target_url) }}">[rescan]</a>
+                  <form
+                    method="POST"
+                    action="{{ url_for('delete_history_scan', scan_id=s.id) }}"
+                    data-delete-form="1"
+                    data-target-url="{{ s.target_url }}"
+                    style="display: inline;"
+                  >
+                    <button class="mini-btn mini-btn--danger" type="submit">[delete]</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar">
+        <div>
+          {% if page > 1 %}
+          <a class="btn btn--secondary" href="{{ url_for('scan_history', page=page-1, q=q, grade=grade) }}">[prev]</a>
+          {% endif %}
+        </div>
+        <span>page {{ page }} of {{ total_pages }}</span>
+        <div>
+          {% if page < total_pages %}
+          <a class="btn btn--secondary" href="{{ url_for('scan_history', page=page+1, q=q, grade=grade) }}">[next]</a>
+          {% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="remediation-box">
+        <div class="remediation-box__title">&gt; history/scans [EMPTY]</div>
+        <p style="color: var(--text-secondary); margin: 0 0 1rem;">
+          No stored audit scans matched your current filter. Run an offline demo scan below to generate a baseline report.
+        </p>
+        <div class="demo-buttons">
+          <form method="POST" action="{{ url_for('run_audit_scan') }}" style="display: inline;">
+            <input type="hidden" name="target_url" value="{{ request.url_root.rstrip('/') }}/demo-weak">
+            <input type="hidden" name="authorized" value="on">
+            <button class="btn btn--secondary btn--demo-weak" type="submit">run /demo-weak [F]</button>
+          </form>
+          <form method="POST" action="{{ url_for('run_audit_scan') }}" style="display: inline;">
+            <input type="hidden" name="target_url" value="{{ request.url_root.rstrip('/') }}/demo-secure">
+            <input type="hidden" name="authorized" value="on">
+            <button class="btn btn--secondary btn--demo-secure" type="submit">run /demo-secure [A]</button>
+          </form>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/history.js') }}" defer></script>
+{% endblock %}

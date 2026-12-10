@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_partials/concept_panel.html" import concept_panel %}
+
+{% block title %}Learn Security Concepts — WebShield v2.0{% endblock %}
+
+{% block content %}
+<section aria-labelledby="learn-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span id="learn-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>learn/concepts
+      </span>
+      <span class="pill-tag">[7 MODULES]</span>
+    </div>
+    <div class="terminal-card__body">
+      <p style="color: var(--text-secondary); margin-top: 0;">
+        Plain-English security reference explaining what each WebShield audit checks, why it matters,
+        how misconfigurations happen, and safe ways to verify fixes yourself.
+      </p>
+
+      {% for mod in modules %}
+      {{ concept_panel(mod.module_id, mod) }}
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section style="margin-top: 1.75rem;" aria-labelledby="glossary-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span id="glossary-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>learn/glossary
+      </span>
+      <span class="pill-tag">[A-Z]</span>
+    </div>
+    <div class="terminal-card__body">
+      <dl class="glossary-grid">
+        {% for entry in glossary %}
+        <div class="glossary-item">
+          <dt>{{ entry.term }}</dt>
+          <dd>{{ entry.meaning }}</dd>
+        </div>
+        {% endfor %}
+      </dl>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% macro grade_pill(grade) -%}
+{%- set g = (grade or 'F')|upper -%}
+{%- if g in ('A', 'B') -%}
+<span class="pill-tag pill-tag--pass">Grade {{ g }}</span>
+{%- elif g in ('C', 'D') -%}
+<span class="pill-tag pill-tag--warn">Grade {{ g }}</span>
+{%- else -%}
+<span class="pill-tag pill-tag--fail">Grade {{ g }}</span>
+{%- endif -%}
+{%- endmacro %}

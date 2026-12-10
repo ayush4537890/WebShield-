@@ -1,0 +1,369 @@
+{
+  "schema_version": 1,
+  "modules": {
+    "01_tls_ssl": {
+      "title": "TLS / SSL Transport Security",
+      "owasp": "A04:2025 - Cryptographic Failures",
+      "one_liner": "Verifies that traffic travels over modern, trusted HTTPS encryption instead of readable plaintext HTTP.",
+      "what_it_is": "Transport Layer Security (TLS) is the cryptographic protocol behind HTTPS that wraps every HTTP request and response inside an encrypted tunnel between a visitor's browser and your web server. A valid TLS setup relies on two core elements: a trusted digital certificate signed by a recognized Certificate Authority (CA) that proves the server's identity, and a modern protocol version such as TLS 1.2 or TLS 1.3. When users type a bare domain name, browsers often try plain HTTP first, so servers also need an automatic redirect to HTTPS and a Strict-Transport-Security policy.",
+      "why_it_matters": "Without strong TLS, every password, session cookie, API token, and form submission crosses Wi-Fi networks and routers in plain text where anyone on the path can read or alter it. Outdated protocols like TLS 1.0 or 1.1 suffer from well-known cryptographic weaknesses, while expired or untrusted certificates cause browsers to block visitors with scary security warnings. Even if HTTPS works, failing to redirect HTTP requests leaves first-time visitors exposed before encryption starts.",
+      "analogy": "Sending traffic over plain HTTP is like mailing a postcard anyone along the route can read, whereas HTTPS with a valid certificate is a tamper-evident locked briefcase addressed to a verified recipient.",
+      "how_it_goes_wrong": [
+        "Leaving a production application accessible over plain HTTP without redirecting port 80 to port 443.",
+        "Allowing a TLS certificate to expire before renewal or serving a self-signed certificate in production.",
+        "Keeping legacy TLS 1.0 or TLS 1.1 enabled on older load balancers for outdated client compatibility."
+      ],
+      "check_it_yourself": [
+        "In PowerShell on a site you own, run curl.exe -sI http://example.com to confirm it returns a 301 or 302 redirect to https://.",
+        "Open browser DevTools -> Security tab to verify the connection uses TLS 1.2 or TLS 1.3 and a valid certificate.",
+        "Inspect the certificate expiration date in the browser padlock dialog so renewal automation alerts you well before 30 days remain."
+      ],
+      "common_myths": [
+        "HTTPS only matters on login pages: any unencrypted page on a site allows cookies or scripts to be modified in transit.",
+        "A valid certificate means the whole server is secure: TLS protects data in transit, not application logic or server headers."
+      ],
+      "key_terms": [
+        {
+          "term": "TLS Handshake",
+          "meaning": "The initial negotiation where browser and server verify the certificate, agree on a TLS version, and establish session encryption keys."
+        },
+        {
+          "term": "Certificate Authority (CA)",
+          "meaning": "A trusted organization whose root certificates browsers recognize to verify server identity."
+        },
+        {
+          "term": "HSTS",
+          "meaning": "HTTP Strict Transport Security, a header instructing browsers to automatically use HTTPS for future visits."
+        }
+      ],
+      "references": [
+        {
+          "label": "OWASP Transport Layer Security Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"
+        },
+        {
+          "label": "MDN: Transport Layer Security (TLS)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security"
+        }
+      ]
+    },
+    "02_http_headers": {
+      "title": "HTTP Security Headers",
+      "owasp": "A02:2025 - Security Misconfiguration",
+      "one_liner": "Checks 6 essential browser defense headers that restrict scripts, framing, MIME sniffing, and referrer leakage.",
+      "what_it_is": "HTTP security headers are instructions sent by your web server inside every HTTP response that tell the visitor's browser which safety rules to enforce while rendering the page. WebShield inspects six high-impact headers: Content-Security-Policy (CSP), Strict-Transport-Security (HSTS), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy. Rather than only checking if a header name exists, the scanner also inspects directive quality so overly permissive values like unsafe-inline scripts, wildcard sources, or short HSTS durations are caught early.",
+      "why_it_matters": "Modern browsers ship with powerful built-in protections against cross-site scripting, clickjacking, MIME confusion, and privacy leaks, yet most of those defenses remain dormant unless your server opts in with explicit headers. Missing or weak headers leave users vulnerable even when backend code tries to behave safely. Properly configured headers act as defense-in-depth, containing the blast radius if an unexpected script or third-party embed behaves badly.",
+      "analogy": "HTTP security headers work like posted safety rules at an airport security gate: the browser is the security staff, and without clear written instructions from your server, it lets too many risky actions pass unchecked.",
+      "how_it_goes_wrong": [
+        "Deploying a framework's default configuration without adding CSP, X-Content-Type-Options, or Permissions-Policy.",
+        "Adding a CSP containing 'unsafe-inline', 'unsafe-eval', or a wildcard '*' that weakens script restrictions.",
+        "Setting HSTS with a tiny max-age under six months or forgetting Referrer-Policy when URLs hold query parameters."
+      ],
+      "check_it_yourself": [
+        "In Windows PowerShell, run curl.exe -sI https://example.com against your own site and verify all six header names appear.",
+        "Open browser DevTools -> Network -> select the HTML document -> Headers to inspect exact Content-Security-Policy and Referrer-Policy values.",
+        "Test changes in staging to confirm legitimate stylesheets and scripts load cleanly without requiring unsafe-inline."
+      ],
+      "common_myths": [
+        "Any non-empty CSP prevents script injection: a CSP containing wildcard '*' or 'unsafe-inline' leaves significant gaps.",
+        "Headers replace input validation: security headers provide browser defense-in-depth alongside proper server-side escaping."
+      ],
+      "key_terms": [
+        {
+          "term": "Content-Security-Policy (CSP)",
+          "meaning": "An allowlist header defining where scripts, styles, images, and frames may load or execute."
+        },
+        {
+          "term": "Clickjacking",
+          "meaning": "Deceiving a user into clicking a hidden or framed page element controlled by an untrusted site."
+        },
+        {
+          "term": "MIME Sniffing",
+          "meaning": "Browser guessing of a file's content type instead of trusting the server's Content-Type header."
+        }
+      ],
+      "references": [
+        {
+          "label": "OWASP HTTP Headers Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html"
+        },
+        {
+          "label": "MDN: Content-Security-Policy",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy"
+        },
+        {
+          "label": "MDN: X-Content-Type-Options",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Content-Type-Options"
+        }
+      ]
+    },
+    "03_cookie_security": {
+      "title": "Cookie Security Flags",
+      "owasp": "A02:2025 - Security Misconfiguration",
+      "one_liner": "Audits every Set-Cookie header for HttpOnly, Secure, and SameSite flags protecting user sessions.",
+      "what_it_is": "Cookies allow stateless HTTP applications to remember logged-in users across page loads using small tokens stored in the browser via Set-Cookie headers. Each cookie can carry security attributes that control how the browser handles it: HttpOnly hides the cookie from JavaScript APIs like document.cookie, Secure limits transmission strictly to encrypted HTTPS connections, and SameSite controls whether the cookie is automatically attached when another website initiates a request to yours.",
+      "why_it_matters": "Session cookies act like temporary keys to a user's account. If a session cookie omits HttpOnly, any script running on the page can read and exfiltrate the token. If it omits Secure, browsers may send the token in plain text if a user visits an unencrypted HTTP link. Without a sensible SameSite policy such as Lax or Strict, third-party websites can trigger unintended authenticated requests in the background using the user's active cookie.",
+      "analogy": "A session cookie without HttpOnly, Secure, and SameSite is like leaving a house key under the doormat with no ID check: anyone passing by or sending a courier can misuse it.",
+      "how_it_goes_wrong": [
+        "Issuing session cookies with default framework settings that leave HttpOnly or Secure disabled.",
+        "Setting SameSite=None to support cross-site workflows while forgetting the mandatory Secure attribute.",
+        "Testing only one Set-Cookie header in a tool that concatenates headers and misparses commas inside Expires dates."
+      ],
+      "check_it_yourself": [
+        "In browser DevTools -> Application (or Storage) -> Cookies, inspect the HttpOnly, Secure, and SameSite columns for each cookie.",
+        "Run curl.exe -sI https://example.com on your own endpoint and check every Set-Cookie response line.",
+        "Confirm session-related cookies always show HttpOnly, Secure, and SameSite=Lax or Strict."
+      ],
+      "common_myths": [
+        "Local development cookies don't need Secure flags: frameworks should enforce Secure in production settings via environment configuration.",
+        "SameSite alone stops all cross-site request forgery: state-changing forms still need dedicated anti-CSRF tokens."
+      ],
+      "key_terms": [
+        {
+          "term": "HttpOnly",
+          "meaning": "Cookie flag blocking client-side JavaScript access through document.cookie."
+        },
+        {
+          "term": "SameSite",
+          "meaning": "Cookie attribute (Strict, Lax, or None) governing whether cookies accompany cross-site requests."
+        }
+      ],
+      "references": [
+        {
+          "label": "OWASP Session Management Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"
+        },
+        {
+          "label": "MDN: Set-Cookie",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie"
+        }
+      ]
+    },
+    "04_cors_methods": {
+      "title": "CORS Policy & HTTP Methods",
+      "owasp": "A02:2025 - Security Misconfiguration",
+      "one_liner": "Checks Cross-Origin Resource Sharing trust rules and whether dangerous HTTP methods are enabled.",
+      "what_it_is": "Browsers enforce the Same-Origin Policy so scripts on one website cannot freely read private data from another website. Cross-Origin Resource Sharing (CORS) lets a server selectively relax that rule using Access-Control-Allow-Origin and Access-Control-Allow-Credentials headers. Separately, web servers advertise supported HTTP verbs (such as GET, POST, PUT, DELETE, or TRACE) in response to an OPTIONS request. WebShield sends a harmless untrusted Origin header and one OPTIONS probe to verify least-privilege defaults.",
+      "why_it_matters": "If a server blindly echoes any incoming Origin header back in Access-Control-Allow-Origin while also sending Access-Control-Allow-Credentials: true, any external website visited by a logged-in user can instruct the browser to read sensitive API data on that user's behalf. Likewise, leaving legacy or write-capable methods like TRACE, PUT, or DELETE unnecessarily enabled widens the server's exposed attack surface and violates least privilege.",
+      "analogy": "Overly trusting CORS is like a bank vault guard letting any stranger read your account balance simply because they walked up holding a visitor badge.",
+      "how_it_goes_wrong": [
+        "Copying the request's Origin header directly into Access-Control-Allow-Origin for convenience during frontend integration.",
+        "Leaving wildcard Access-Control-Allow-Origin: * enabled on authenticated or non-public endpoints.",
+        "Leaving TRACE or WebDAV write methods (PUT, DELETE) enabled on static or read-only web servers."
+      ],
+      "check_it_yourself": [
+        "On a site you own, run curl.exe -sI -H \"Origin: https://untrusted.example\" https://example.com and inspect Access-Control-Allow-* headers.",
+        "Run curl.exe -sI -X OPTIONS https://example.com to review the Allow and Access-Control-Allow-Methods headers.",
+        "Verify only trusted frontend origins appear in an explicit server-side allowlist."
+      ],
+      "common_myths": [
+        "Access-Control-Allow-Origin: * allows cookies too: browsers block credentials with *, yet blindly reflecting Origin with credentials=true bypasses that safeguard.",
+        "CORS stops direct server-to-server requests: CORS is strictly enforced by browsers to protect logged-in browser users."
+      ],
+      "key_terms": [
+        {
+          "term": "Same-Origin Policy",
+          "meaning": "Core browser security boundary isolating scripts and data by scheme, hostname, and port."
+        },
+        {
+          "term": "HTTP TRACE",
+          "meaning": "Diagnostic HTTP method that echoes back received request headers and is disabled in hardened deployments."
+        }
+      ],
+      "references": [
+        {
+          "label": "MDN: Cross-Origin Resource Sharing (CORS)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS"
+        },
+        {
+          "label": "MDN: HTTP Request Methods",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods"
+        }
+      ]
+    },
+    "05_exposed_paths": {
+      "title": "Exposed Paths & Sensitive Files",
+      "owasp": "A02:2025 - Security Misconfiguration",
+      "one_liner": "Detects accidentally published secrets, git metadata, and admin panels while filtering Soft-404 false positives.",
+      "what_it_is": "Web deployments often sit inside project directories containing environment files (.env), version-control folders (.git/config), diagnostic scripts (phpinfo.php, server-status), or unguarded admin routes (/admin). Before probing those sensitive paths, WebShield first requests a guaranteed non-existent random URL to learn how the server handles missing pages. Comparing each response against that baseline prevents 'Soft-404' catch-all pages—which return HTTP 200 with a friendly template—from triggering false alarms across every probed route.",
+      "why_it_matters": "A single publicly readable .env file frequently exposes database passwords, API tokens, and signing secrets that allow unauthorized access to the backend immediately. An exposed .git/config folder lets outsiders infer repository structure and potentially reconstruct private source code. Even an unguarded admin dashboard or diagnostic page reveals operational details. Meanwhile, checking for positive metadata like /.well-known/security.txt helps organizations give security researchers a clear, reliable channel to report legitimate vulnerabilities responsibly.",
+      "analogy": "Leaving .env or .git accessible on a public web server is like mounting a restaurant's safe and blueprints on the front window next to the daily menu.",
+      "how_it_goes_wrong": [
+        "Copying an entire project folder directly into the web server's public document root without blocking dotfiles.",
+        "Leaving server-status or phpinfo diagnostic pages enabled from initial troubleshooting.",
+        "Forgetting to publish /.well-known/security.txt for coordinated vulnerability disclosure."
+      ],
+      "check_it_yourself": [
+        "Run curl.exe -sI https://example.com/.env and https://example.com/.git/config on your own server and confirm HTTP 404 or 403.",
+        "Verify your web server's document root points strictly to a dedicated public/ or static/ directory rather than the repo root.",
+        "Check curl.exe -s https://example.com/.well-known/security.txt to ensure contact details follow RFC 9116."
+      ],
+      "common_myths": [
+        "If a file isn't linked in HTML, nobody can find it: automated scanners routinely look for standard dotfiles like /.env and /.git/config.",
+        "Any HTTP 200 response means a secret leaked: single-page apps often return HTTP 200 for missing routes, which is why Soft-404 baselines matter."
+      ],
+      "key_terms": [
+        {
+          "term": "Soft-404",
+          "meaning": "A missing-page response that returns HTTP 200 OK instead of 404 Not Found, often fooling naive path scanners."
+        },
+        {
+          "term": "security.txt (RFC 9116)",
+          "meaning": "A standard text file at /.well-known/security.txt listing how researchers should report security issues."
+        }
+      ],
+      "references": [
+        {
+          "label": "security.txt Standard Overview",
+          "url": "https://securitytxt.org/"
+        },
+        {
+          "label": "RFC 9116: A File Format to Aid in Security Vulnerability Disclosure",
+          "url": "https://www.rfc-editor.org/rfc/rfc9116"
+        }
+      ]
+    },
+    "06_version_disclosure": {
+      "title": "Server Banner & Version Disclosure",
+      "owasp": "A02:2025 - Security Misconfiguration",
+      "one_liner": "Identifies HTTP headers that advertise exact web server, language runtime, or framework version numbers.",
+      "what_it_is": "Many web servers and application frameworks automatically attach identifying headers—such as Server, X-Powered-By, X-AspNet-Version, or X-Generator—to every HTTP response they send. While a generic label such as 'cloudflare' reveals minimal detail about internal components, banners containing exact software names and version numbers (for example, 'Apache/2.4.49' or 'PHP/7.4.3') tell external visitors precisely which software stack, runtime language, and patch level is running behind the endpoint.",
+      "why_it_matters": "Sharing exact version numbers lowers the effort needed for automated reconnaissance: opportunistic scanners index version banners across the internet and immediately match outdated releases against public vulnerability databases. Suppressing version digits and framework headers does not fix unpatched software by itself, yet it removes free targeting clues, reduces unnecessary information exposure, and enforces cleaner, minimal HTTP responses aligned with defensive server-hardening standards.",
+      "analogy": "Detailed version banners are like wearing a name tag on a bank door reading 'Lock model 2.4.49, installed 2019': it gives outsiders a head start researching known flaws.",
+      "how_it_goes_wrong": [
+        "Using default Apache, Nginx, PHP, or Express settings that emit Server and X-Powered-By headers verbatim.",
+        "Remembering to strip Server on the reverse proxy while forgetting X-Powered-By added by the backend app.",
+        "Leaving CMS generator headers or meta tags enabled after publishing a site."
+      ],
+      "check_it_yourself": [
+        "Run curl.exe -sI https://example.com on your own site and inspect Server, X-Powered-By, and X-Generator lines.",
+        "Verify only a generic server token appears (or is omitted) with zero version digits or backend runtime names.",
+        "Test error pages (like 404 responses) as well, since some servers inject detailed footers on error templates."
+      ],
+      "common_myths": [
+        "Hiding the Server header makes patching unnecessary: server hardening never replaces keeping software updated.",
+        "Only Server matters: X-Powered-By, X-AspNet-Version, and X-Generator leak the exact same stack information."
+      ],
+      "key_terms": [
+        {
+          "term": "Server Tokens",
+          "meaning": "Web server configuration directives controlling how much software and OS version detail appears in the Server header."
+        },
+        {
+          "term": "Fingerprinting",
+          "meaning": "Identifying the underlying software stack and patch version of a target service from observable clues."
+        }
+      ],
+      "references": [
+        {
+          "label": "OWASP Security Misconfiguration Top 10",
+          "url": "https://owasp.org/Top10/"
+        },
+        {
+          "label": "MDN: Server Response Header",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Server"
+        }
+      ]
+    },
+    "07_forms_hygiene": {
+      "title": "Forms, CSRF & Reflection Hygiene",
+      "owasp": "A05:2025 - Injection / CSRF Hygiene",
+      "one_liner": "Passively checks POST forms for anti-CSRF tokens and tests a benign GET parameter for unencoded output.",
+      "what_it_is": "WebShield inspects HTML forms passively without submitting POST data or sending attack scripts. First, it scans every POST form for hidden anti-CSRF tokens—unpredictable values tied to a user's session that prove form submissions originated intentionally from your own page. Second, it sends one harmless GET request containing a benign marker string with punctuation characters to see whether the server HTML-encodes echoed input or prints those raw characters verbatim into the page.",
+      "why_it_matters": "When a state-changing POST form lacks CSRF protection, an external site can trick a logged-in visitor's browser into submitting actions such as changing settings or transferring data without consent. Separately, echoing query parameters into HTML without proper encoding indicates that user-controlled text may break out of text context into markup or script execution. Because context determines real impact, WebShield always labels this check as a heuristic requiring developer verification.",
+      "analogy": "An anti-CSRF token is like a unique single-use confirmation ticket stamped at the counter so nobody can submit a blank photocopy in your name; HTML encoding is putting glass over displayed text so it stays readable text rather than becoming active controls.",
+      "how_it_goes_wrong": [
+        "Building custom HTML POST forms manually while omitting the framework's hidden CSRF token field.",
+        "Disabling template auto-escaping or interpolating raw request parameters directly into HTML strings.",
+        "Relying only on client-side validation instead of server-side CSRF verification and contextual output escaping."
+      ],
+      "check_it_yourself": [
+        "Inspect a POST form in browser DevTools -> Elements and verify a hidden input with a randomized CSRF token is present.",
+        "Check template files on your own app to confirm auto-escaping is active and raw HTML rendering helpers are avoided.",
+        "Verify state-changing endpoints validate the submitted CSRF token server-side and reject missing or mismatched tokens."
+      ],
+      "common_myths": [
+        "POST requests are immune to CSRF: browsers happily submit cross-site HTML POST forms unless SameSite cookies and CSRF tokens block them.",
+        "A heuristic canary flag proves full exploitability: context, CSP, and sanitization still affect real risk, so manual code review is essential."
+      ],
+      "key_terms": [
+        {
+          "term": "CSRF (Cross-Site Request Forgery)",
+          "meaning": "Tricking an authenticated browser into sending an unintended state-changing request to another site."
+        },
+        {
+          "term": "Contextual HTML Encoding",
+          "meaning": "Converting characters like <, >, and quotes into safe HTML entities before rendering user data inside markup."
+        }
+      ],
+      "references": [
+        {
+          "label": "OWASP Cross-Site Request Forgery Prevention Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"
+        },
+        {
+          "label": "OWASP Cross Site Scripting Prevention Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+        }
+      ]
+    }
+  },
+  "glossary": [
+    {
+      "term": "Anti-CSRF Token",
+      "meaning": "A secret, unpredictable value generated per user session and verified on state-changing requests to prevent Cross-Site Request Forgery."
+    },
+    {
+      "term": "Certificate Authority (CA)",
+      "meaning": "A trusted entity that signs digital TLS certificates so browsers can confirm a domain's cryptographic identity."
+    },
+    {
+      "term": "Clickjacking",
+      "meaning": "A UI-redressing technique that embeds a target website inside a hidden or misleading frame to capture unintended user clicks."
+    },
+    {
+      "term": "Content-Security-Policy (CSP)",
+      "meaning": "An HTTP response header allowing site owners to restrict script, style, media, and frame origins."
+    },
+    {
+      "term": "CORS (Cross-Origin Resource Sharing)",
+      "meaning": "An HTTP header mechanism enabling servers to specify which external origins are allowed to read browser responses."
+    },
+    {
+      "term": "HSTS (HTTP Strict Transport Security)",
+      "meaning": "An HTTP response header instructing browsers to communicate with a host exclusively over HTTPS for a configured duration."
+    },
+    {
+      "term": "HttpOnly Cookie",
+      "meaning": "A cookie attribute preventing client-side JavaScript from reading the cookie via document.cookie."
+    },
+    {
+      "term": "MIME Sniffing",
+      "meaning": "Browser behavior that inspects file bytes to guess content types, mitigated by X-Content-Type-Options: nosniff."
+    },
+    {
+      "term": "OWASP Top 10:2025",
+      "meaning": "The Open Worldwide Application Security Project's benchmark awareness list of top web application security risk categories."
+    },
+    {
+      "term": "Permissions-Policy",
+      "meaning": "An HTTP header controlling which browser APIs (camera, microphone, geolocation) a page and its embedded frames may access."
+    },
+    {
+      "term": "SameSite Attribute",
+      "meaning": "A cookie setting (Strict, Lax, or None) limiting when browsers include cookies on cross-site requests."
+    },
+    {
+      "term": "Soft-404",
+      "meaning": "A missing page that returns HTTP 200 OK instead of 404 Not Found, requiring baseline response comparison to avoid false positives."
+    },
+    {
+      "term": "SSRF (Server-Side Request Forgery)",
+      "meaning": "A risk where an application fetches attacker-controlled URLs to reach internal or metadata services."
+    },
+    {
+      "term": "TLS (Transport Layer Security)",
+      "meaning": "Cryptographic protocol providing encryption, integrity, and server authentication for HTTPS connections."
+    }
+  ]
+}

@@ -7,6 +7,8 @@ import urllib.parse
 from typing import Any
 
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget
 
 MODULE_ID = '02_http_headers'
@@ -29,6 +31,8 @@ def run_audit(
     target_url: str,
     initial_response: Any,
     budget: RequestBudget,  # noqa: ARG001 - consistent module interface
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Inspect 6 essential HTTP security headers and evaluate their values."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -40,16 +44,20 @@ def run_audit(
     final_url = str(getattr(initial_response, 'url', target_url) or target_url)
     is_https = urllib.parse.urlsplit(final_url).scheme.lower() == 'https'
 
+    emit_log(log, 'info', 'Inspecting Content-Security-Policy, HSTS, and framing headers')
+
     missing: list[str] = []
     weak: list[str] = []
     findings: list[str] = []
     remediation: list[str] = []
+    issue_keys: list[str] = []
     evidence_headers: dict[str, dict[str, Any]] = {}
 
     # 1. Content-Security-Policy
     csp = headers.get('content-security-policy')
     if not csp:
         missing.append('Content-Security-Policy')
+        issue_keys.append('hdr_csp')
         findings.append('Missing Content-Security-Policy (CSP) header.')
         remediation.append(header_rules.get('Content-Security-Policy', {}).get('guidance', 'Define a strict Content-Security-Policy header.'))
         evidence_headers['Content-Security-Policy'] = {'present': False, 'status': 'missing'}
@@ -65,6 +73,7 @@ def run_audit(
 
         if csp_issues:
             weak.append('Content-Security-Policy')
+            issue_keys.append('hdr_csp')
             findings.append(f"Content-Security-Policy is present but uses weak directives ({', '.join(csp_issues)}).")
             remediation.append(header_rules.get('Content-Security-Policy', {}).get('guidance', 'Remove unsafe-inline, unsafe-eval, and wildcard * from CSP.'))
             evidence_headers['Content-Security-Policy'] = {'present': True, 'value': csp, 'status': 'weak', 'issues': csp_issues}
@@ -76,6 +85,7 @@ def run_audit(
     hsts = headers.get('strict-transport-security')
     if not hsts:
         missing.append('Strict-Transport-Security')
+        issue_keys.append('hdr_hsts')
         context_note = '' if is_https else ' (Note: browsers only enforce HSTS when received over HTTPS.)'
         findings.append(f'Missing Strict-Transport-Security (HSTS) header.{context_note}')
         remediation.append(header_rules.get('Strict-Transport-Security', {}).get('guidance', 'Enable HSTS with max-age >= 15552000.'))
@@ -86,6 +96,7 @@ def run_audit(
         min_age = int(header_rules.get('Strict-Transport-Security', {}).get('min_max_age', 15552000))
         if not match or max_age < min_age:
             weak.append('Strict-Transport-Security')
+            issue_keys.append('hdr_hsts')
             findings.append(f'Strict-Transport-Security max-age ({max_age}s) is below recommended 15552000s (6 months).')
             remediation.append(header_rules.get('Strict-Transport-Security', {}).get('guidance', 'Increase HSTS max-age to at least 15552000 seconds.'))
             evidence_headers['Strict-Transport-Security'] = {'present': True, 'value': hsts, 'max_age': max_age, 'status': 'weak'}
@@ -101,12 +112,14 @@ def run_audit(
     has_csp_frame_ancestors = bool(csp and re.search(r'\bframe-ancestors\b', csp, re.IGNORECASE))
     if not xfo and not has_csp_frame_ancestors:
         missing.append('X-Frame-Options')
+        issue_keys.append('hdr_xfo')
         findings.append('Missing X-Frame-Options header (and no CSP frame-ancestors directive found).')
         remediation.append(header_rules.get('X-Frame-Options', {}).get('guidance', 'Set X-Frame-Options to DENY or SAMEORIGIN.'))
         evidence_headers['X-Frame-Options'] = {'present': False, 'status': 'missing'}
     elif xfo:
         if xfo.upper() not in {'DENY', 'SAMEORIGIN'}:
             weak.append('X-Frame-Options')
+            issue_keys.append('hdr_xfo')
             findings.append(f'X-Frame-Options has unexpected value "{xfo}"; expected DENY or SAMEORIGIN.')
             remediation.append(header_rules.get('X-Frame-Options', {}).get('guidance', 'Set X-Frame-Options to DENY or SAMEORIGIN.'))
             evidence_headers['X-Frame-Options'] = {'present': True, 'value': xfo, 'status': 'weak'}
@@ -117,15 +130,19 @@ def run_audit(
         findings.append('Clickjacking protection provided via CSP frame-ancestors directive.')
         evidence_headers['X-Frame-Options'] = {'present': False, 'covered_by_csp_frame_ancestors': True, 'status': 'ok'}
 
+    emit_log(log, 'info', 'Evaluating X-Content-Type-Options, Referrer-Policy, and Permissions-Policy')
+
     # 4. X-Content-Type-Options
     xcto = headers.get('x-content-type-options')
     if not xcto:
         missing.append('X-Content-Type-Options')
+        issue_keys.append('hdr_xcto')
         findings.append('Missing X-Content-Type-Options header.')
         remediation.append(header_rules.get('X-Content-Type-Options', {}).get('guidance', 'Set X-Content-Type-Options: nosniff.'))
         evidence_headers['X-Content-Type-Options'] = {'present': False, 'status': 'missing'}
     elif xcto.lower() != 'nosniff':
         weak.append('X-Content-Type-Options')
+        issue_keys.append('hdr_xcto')
         findings.append(f'X-Content-Type-Options has value "{xcto}" instead of "nosniff".')
         remediation.append(header_rules.get('X-Content-Type-Options', {}).get('guidance', 'Set X-Content-Type-Options: nosniff.'))
         evidence_headers['X-Content-Type-Options'] = {'present': True, 'value': xcto, 'status': 'weak'}
@@ -137,6 +154,7 @@ def run_audit(
     ref_pol = headers.get('referrer-policy')
     if not ref_pol:
         missing.append('Referrer-Policy')
+        issue_keys.append('hdr_referrer')
         findings.append('Missing Referrer-Policy header.')
         remediation.append(header_rules.get('Referrer-Policy', {}).get('guidance', 'Set Referrer-Policy to strict-origin-when-cross-origin or no-referrer.'))
         evidence_headers['Referrer-Policy'] = {'present': False, 'status': 'missing'}
@@ -145,6 +163,7 @@ def run_audit(
         effective = tokens[-1] if tokens else ''
         if effective not in SAFE_REFERRER_POLICIES:
             weak.append('Referrer-Policy')
+            issue_keys.append('hdr_referrer')
             findings.append(f'Referrer-Policy "{ref_pol}" may leak sensitive URL or origin details.')
             remediation.append(header_rules.get('Referrer-Policy', {}).get('guidance', 'Use strict-origin-when-cross-origin, no-referrer, or same-origin.'))
             evidence_headers['Referrer-Policy'] = {'present': True, 'value': ref_pol, 'status': 'weak'}
@@ -156,6 +175,7 @@ def run_audit(
     perm_pol = headers.get('permissions-policy')
     if not perm_pol:
         missing.append('Permissions-Policy')
+        issue_keys.append('hdr_permissions')
         findings.append('Missing Permissions-Policy header.')
         remediation.append(header_rules.get('Permissions-Policy', {}).get('guidance', 'Define a Permissions-Policy header restricting unused browser features.'))
         evidence_headers['Permissions-Policy'] = {'present': False, 'status': 'missing'}
@@ -171,16 +191,19 @@ def run_audit(
         severity = 'Info'
         deduction = 0
         summary = 'All 6 essential HTTP security headers are present and properly configured.'
+        emit_log(log, 'info', 'All 6 essential security headers passed directive checks')
     elif missing_count >= 3:
         status = 'FAIL'
         severity = 'High'
         deduction = 20
         summary = f'{missing_count} of 6 essential security headers are missing.'
+        emit_log(log, 'warn', f'Flagged {missing_count} missing and {weak_count} weak header(s)')
     else:
         status = 'WARN'
         severity = 'Medium'
         deduction = 10
         summary = f'Detected {missing_count} missing and {weak_count} weak security header configuration(s).'
+        emit_log(log, 'warn', f'Flagged {missing_count} missing and {weak_count} weak header(s)')
 
     return build_result(
         module_id=MODULE_ID,
@@ -196,5 +219,6 @@ def run_audit(
             'missing_headers': missing,
             'weak_headers': weak,
             'headers': evidence_headers,
+            'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
         },
     )

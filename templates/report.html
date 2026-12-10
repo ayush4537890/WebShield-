@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>WebShield Report #{{ report.scan.id }} (Grade {{ report.scan.grade }})</title>
+  <style>
+    :root {
+      --bg-page: #07070a;
+      --bg-card: #0e0e13;
+      --bg-panel: #14141c;
+      --border: #22222b;
+      --text: #ececf1;
+      --text-dim: #9898a6;
+      --accent: #10b981;
+      --warn: #f59e0b;
+      --fail: #ef4444;
+      --info: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1.25rem;
+      background: var(--bg-page);
+      color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .report-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 1.25rem;
+      overflow: hidden;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.8rem 1.25rem;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 0.85rem;
+    }
+    .body { padding: 1.25rem; }
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 0.75rem;
+      color: var(--text-dim);
+    }
+    .pill--pass { color: var(--accent); border-color: var(--accent); }
+    .pill--warn { color: var(--warn); border-color: var(--warn); }
+    .pill--fail { color: var(--fail); border-color: var(--fail); }
+    .grade-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1.5rem;
+    }
+    .grade-box {
+      width: 96px;
+      height: 96px;
+      border-radius: 14px;
+      border: 2px solid var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 2.8rem;
+      font-weight: 700;
+    }
+    .grade-box--A, .grade-box--B { color: var(--accent); border-color: var(--accent); }
+    .grade-box--C, .grade-box--D { color: var(--warn); border-color: var(--warn); }
+    .grade-box--F { color: var(--fail); border-color: var(--fail); }
+    .meta { font-family: Consolas, 'Courier New', monospace; font-size: 0.85rem; color: var(--text-dim); word-break: break-all; }
+    .meta strong { color: var(--text); }
+    ul { margin: 0.45rem 0 0.75rem; padding-left: 1.25rem; color: var(--text-dim); }
+    .rem-list { list-style: none; padding-left: 0; }
+    .rem-list li::before { content: "> "; color: var(--accent); font-family: Consolas, 'Courier New', monospace; font-weight: 700; }
+    .heuristic {
+      margin: 0.75rem 0;
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--warn);
+      border-radius: 8px;
+      font-size: 0.88rem;
+      color: #fde68a;
+    }
+    footer {
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--text-dim);
+    }
+    @media print {
+      body { background: #ffffff; color: #000000; padding: 0; }
+      .report-card {
+        background: #ffffff;
+        border-color: #cbd5e1;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .bar { background: #f8fafc; border-color: #cbd5e1; color: #000000; }
+      .meta, ul, footer, .pill { color: #1f2937; border-color: #94a3b8; }
+      .meta strong { color: #000000; }
+      .heuristic { color: #78350f; border-color: #d97706; }
+      .grade-box { background: #ffffff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="report-card">
+      <div class="bar">
+        <span>&gt; summary/audit_grade</span>
+        <span class="pill">WEBSHIELD v{{ report.tool.version }} // SCAN #{{ report.scan.id }}</span>
+      </div>
+      <div class="body">
+        <div class="grade-row">
+          <div class="grade-box grade-box--{{ report.scan.grade }}">{{ report.scan.grade }}</div>
+          <div class="meta">
+            <div><strong>Score:</strong> {{ report.scan.score }}/100</div>
+            <div><strong>Target:</strong> {{ report.scan.target_url }}</div>
+            <div><strong>Scanned At:</strong> {{ report.scan.scanned_at }}</div>
+            <div>
+              <strong>Counts:</strong>
+              PASS {{ report.scan.counts.pass }} &middot;
+              WARN {{ report.scan.counts.warn }} &middot;
+              FAIL {{ report.scan.counts.fail }} &middot;
+              Deduction -{{ report.scan.counts.total_deduction }} pts
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {% for mod in report.modules %}
+    <article class="report-card">
+      <div class="bar">
+        <span>&gt; audit/{{ mod.module_id }} &mdash; {{ mod.module_name }}</span>
+        <div>
+          <span class="pill">{{ mod.owasp_category }}</span>
+          <span class="pill">{{ mod.severity }} ({% if mod.score_deduction > 0 %}-{{ mod.score_deduction }}{% else %}0{% endif %} pts)</span>
+          <span class="pill pill--{{ mod.status|lower }}">[{{ mod.status }}]</span>
+        </div>
+      </div>
+      <div class="body">
+        <p><strong>{{ mod.summary }}</strong></p>
+        {% if mod.findings %}
+        <ul>
+          {% for f in mod.findings %}
+          <li>{{ f }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if mod.heuristic_note %}
+        <div class="heuristic">
+          <strong>[HEURISTIC NOTE]</strong> {{ mod.heuristic_note }}
+        </div>
+        {% endif %}
+
+        {% if mod.remediation %}
+        <ul class="rem-list">
+          {% for r in mod.remediation %}
+          <li>{{ r }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+
+    <footer>
+      <p>{{ report.disclaimer }}</p>
+    </footer>
+  </div>
+</body>
+</html>

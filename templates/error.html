@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ error_title }} — WebShield v1.0{% endblock %}
+{% block title %}{{ error_title }} — WebShield v2.0{% endblock %}
 
 {% block content %}
 <section aria-labelledby="error-heading">
@@ -29,6 +29,7 @@
 
       <div class="action-row">
         <a class="btn btn--primary" href="{{ url_for('index') }}">return to scanner</a>
+        <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">view history</a>
         <a class="btn btn--secondary" href="{{ url_for('index') }}#demo-actions">try offline demo</a>
       </div>
     </div>

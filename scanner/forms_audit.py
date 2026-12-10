@@ -8,6 +8,8 @@ from typing import Any
 from bs4 import BeautifulSoup
 
 from scanner import build_result, get_module_knowledge
+from scanner.events import LogCallback, emit_log
+from scanner.issue_keys import normalize_issue_keys
 from scanner.validator import RequestBudget, SafeRequestError, safe_request
 
 MODULE_ID = '07_forms_hygiene'
@@ -51,6 +53,8 @@ def run_audit(
     target_url: str,
     initial_response: Any,
     budget: RequestBudget,
+    *,
+    log: LogCallback | None = None,
 ) -> dict[str, Any]:
     """Inspect HTML POST forms for CSRF tokens and send one benign GET reflection check."""
     knowledge = get_module_knowledge(MODULE_ID)
@@ -62,11 +66,13 @@ def run_audit(
     canary_value = str(knowledge.get('canary_value', DEFAULT_CANARY_VALUE))
     heuristic_note = str(knowledge.get('heuristic_note', DEFAULT_HEURISTIC_NOTE))
 
+    emit_log(log, 'info', 'Parsing HTML POST forms passively for anti-CSRF hidden tokens')
     html = getattr(initial_response, 'text', '') or ''
     soup = BeautifulSoup(html, 'html.parser')
 
     post_forms = []
     missing_csrf_forms: list[dict[str, Any]] = []
+    issue_keys: list[str] = []
 
     for index, form in enumerate(soup.find_all('form'), start=1):
         method = (form.get('method') or 'get').strip().lower()
@@ -91,6 +97,7 @@ def run_audit(
     if not post_forms:
         findings.append('No HTML POST forms found on the initial page.')
     elif missing_csrf_forms:
+        issue_keys.append('forms_csrf_missing')
         actions = ', '.join(f['action'] for f in missing_csrf_forms)
         findings.append(
             f'Detected {len(missing_csrf_forms)} POST form(s) lacking a hidden anti-CSRF token input (action: {actions}).'
@@ -104,15 +111,18 @@ def run_audit(
     unencoded_reflection = False
     probe_error: str | None = None
 
+    emit_log(log, 'info', f'Sending single benign GET reflection canary via parameter "{probe_param}"')
     if budget.remaining > 0:
         try:
             probe_resp = safe_request('GET', probe_url, budget)
             probe_body = probe_resp.text or ''
             if canary_value in probe_body:
                 unencoded_reflection = True
+                issue_keys.append('forms_unencoded_reflection')
                 findings.append(
                     f'Unencoded reflection detected: benign canary via GET parameter "{probe_param}" appeared verbatim with raw quotes/angle brackets.'
                 )
+                emit_log(log, 'error', f'Unencoded canary reflection observed on parameter "{probe_param}"')
             else:
                 findings.append(
                     f'Benign GET canary via "{probe_param}" was either not reflected or properly HTML-encoded.'
@@ -120,8 +130,10 @@ def run_audit(
         except SafeRequestError as exc:
             probe_error = str(exc)
             findings.append(f'Benign GET reflection probe did not complete: {exc}')
+            emit_log(log, 'warn', f'GET reflection probe did not complete: {exc}')
     else:
         findings.append('Benign GET reflection probe skipped because scan request budget reached its cap.')
+        emit_log(log, 'warn', 'Skipped GET reflection check because request budget was exhausted')
 
     if unencoded_reflection:
         status = 'FAIL'
@@ -162,5 +174,6 @@ def run_audit(
                 'unencoded_reflection': unencoded_reflection,
                 'error': probe_error,
             },
+            'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
         },
     )
