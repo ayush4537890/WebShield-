@@ -116,3 +116,40 @@ def test_vercel_mode_host_guard_proxyfix_and_form_flag(temp_db, monkeypatch):
     # Passes origin guard and hits input validation (400 empty target)
     assert same_origin_post.status_code == 400
     assert 'Target Rejected' in same_origin_post.get_data(as_text=True)
+
+    # Even without X-Forwarded-Proto or with :443/alias X-Forwarded-Host, valid HTTPS same-host passes
+    no_proto_post = client.post(
+        '/scan',
+        data={'target_url': '', 'authorized': 'on'},
+        headers={
+            'Host': 'webshield-demo.vercel.app:443',
+            'X-Forwarded-Host': 'webshield-demo-git-main.vercel.app',
+            'Origin': 'https://webshield-demo.vercel.app',
+        },
+    )
+    assert no_proto_post.status_code == 400
+    assert 'Target Rejected' in no_proto_post.get_data(as_text=True)
+
+    # Cross-site .vercel.app and downgraded http:// origins are still rejected 403
+    assert (
+        client.post(
+            '/scan',
+            data={'target_url': '', 'authorized': 'on'},
+            headers={
+                'Host': 'webshield-demo.vercel.app',
+                'Origin': 'https://attacker.vercel.app',
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            '/scan',
+            data={'target_url': '', 'authorized': 'on'},
+            headers={
+                'Host': 'webshield-demo.vercel.app',
+                'Origin': 'http://webshield-demo.vercel.app',
+            },
+        ).status_code
+        == 403
+    )

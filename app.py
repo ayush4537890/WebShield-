@@ -107,14 +107,33 @@ def _is_same_origin_post() -> bool:
 
     try:
         orig_parsed = urllib.parse.urlsplit(cleaned_origin)
+        orig_port = orig_parsed.port
     except ValueError:
         return False
 
     orig_scheme = orig_parsed.scheme.lower()
+    if config.IS_VERCEL and orig_scheme != 'https':
+        return False
+
     orig_netloc = orig_parsed.netloc.lower()
     req_scheme = (request.scheme or 'http').lower()
     req_netloc = (request.host or '').lower()
-    return orig_scheme == req_scheme and orig_netloc == req_netloc
+    if orig_scheme == req_scheme and orig_netloc == req_netloc:
+        return True
+
+    if config.IS_VERCEL and orig_scheme == 'https' and orig_port in (None, 443):
+        orig_host = (orig_parsed.hostname or '').lower()
+        orig_env = request.environ.get('werkzeug.proxy_fix.orig') or {}
+        request_hosts = {
+            _extract_host_hostname(request.host),
+            _extract_host_hostname(request.headers.get('X-Forwarded-Host', '')),
+            _extract_host_hostname(str(orig_env.get('HTTP_HOST') or '')),
+        }
+        request_hosts.discard('')
+        if orig_host and orig_host in request_hosts and _is_allowed_hostname(orig_host):
+            return True
+
+    return False
 
 
 def _validate_scan_submission(
@@ -156,7 +175,7 @@ def create_app(database_path: str | None = None) -> Flask:
     )
     flask_app.config['DATABASE_PATH'] = database_path
     if config.IS_VERCEL or os.environ.get('WEBSHIELD_TRUST_PROXY', '').strip().lower() in {'1', 'true', 'yes'}:
-        flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+        flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     db.init_db(db_path=database_path)
 
     def _db_path() -> str | None:
