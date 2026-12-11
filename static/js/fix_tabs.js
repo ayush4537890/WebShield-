@@ -59,7 +59,8 @@
       };
       const g = stackGuides[stackName];
       const title = labelMap[stackName] || stackName;
-      globalStackTip.textContent = title + ' (' + g.role + '): ' + g.where;
+      const filePart = g.file ? ' [File: ' + g.file + ']' : '';
+      globalStackTip.textContent = title + ' (' + g.role + ')' + filePart + ' — ' + g.where;
     }
   }
 
@@ -330,61 +331,48 @@
     }, 1500);
   }
 
+  function copyTextToClipboard(text, button, codeEl, successMessage) {
+    if (!text) {
+      return;
+    }
+    const failMessage = codeEl
+      ? 'Clipboard unavailable; text selected, press Ctrl+C.'
+      : 'Clipboard unavailable; open preview and press Ctrl+C.';
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard
+        .writeText(text)
+        .then(function () {
+          setButtonFlash(button, '[copied]', successMessage);
+        })
+        .catch(function () {
+          if (fallbackCopy(text, codeEl)) {
+            setButtonFlash(button, '[copied]', successMessage);
+          } else {
+            setButtonFlash(button, '[press ctrl+c]', failMessage);
+          }
+        });
+    } else if (fallbackCopy(text, codeEl)) {
+      setButtonFlash(button, '[copied]', successMessage);
+    } else {
+      setButtonFlash(button, '[press ctrl+c]', failMessage);
+    }
+  }
+
   document.querySelectorAll('[data-copy-target]').forEach(function (button) {
     button.addEventListener('click', function () {
       const targetId = button.getAttribute('data-copy-target');
       const codeEl = targetId ? document.getElementById(targetId) : null;
       const text = codeEl ? codeEl.textContent : '';
-      if (!text) {
-        return;
-      }
-
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard
-          .writeText(text)
-          .then(function () {
-            setButtonFlash(button, '[copied]', 'Snippet copied to clipboard.');
-          })
-          .catch(function () {
-            if (fallbackCopy(text, codeEl)) {
-              setButtonFlash(button, '[copied]', 'Snippet copied to clipboard.');
-            } else {
-              setButtonFlash(button, '[press ctrl+c]', 'Clipboard blocked; snippet selected, press Ctrl+C.');
-            }
-          });
-      } else if (fallbackCopy(text, codeEl)) {
-        setButtonFlash(button, '[copied]', 'Snippet copied to clipboard.');
-      } else {
-        setButtonFlash(button, '[press ctrl+c]', 'Clipboard unavailable; snippet selected, press Ctrl+C.');
-      }
+      copyTextToClipboard(text, button, codeEl, 'Copied to clipboard.');
     });
   });
 
-  document.querySelectorAll('[data-copy-all]').forEach(function (button) {
+  document.querySelectorAll('[data-copy-text], [data-copy-all]').forEach(function (button) {
     button.addEventListener('click', function () {
-      const text = button.getAttribute('data-copy-all') || '';
-      if (!text) {
-        return;
-      }
-
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard
-          .writeText(text)
-          .then(function () {
-            setButtonFlash(button, '[copied]', 'All snippets for stack copied to clipboard.');
-          })
-          .catch(function () {
-            if (fallbackCopy(text, null)) {
-              setButtonFlash(button, '[copied]', 'All snippets for stack copied to clipboard.');
-            } else {
-              setButtonFlash(button, '[press ctrl+c]', 'Clipboard blocked; copy individual snippet with Ctrl+C.');
-            }
-          });
-      } else if (fallbackCopy(text, null)) {
-        setButtonFlash(button, '[copied]', 'All snippets for stack copied to clipboard.');
-      } else {
-        setButtonFlash(button, '[press ctrl+c]', 'Clipboard unavailable; copy individual snippet with Ctrl+C.');
-      }
+      const text =
+        button.getAttribute('data-copy-text') || button.getAttribute('data-copy-all') || '';
+      copyTextToClipboard(text, button, null, 'Copied to clipboard.');
     });
   });
 })();

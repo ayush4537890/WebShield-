@@ -3,6 +3,18 @@
   "modules": {
     "01_tls_ssl": {
       "title": "TLS / SSL Transport Security",
+      "plain_title": "1. Safe Encrypted Connection (HTTPS Lock)",
+      "ten_second_summary": "Checks whether your website scrambles passwords and data in transit using modern HTTPS so strangers on Wi-Fi cannot read them.",
+      "if_not_fixed": [
+        "Passwords, logins, and form data can be spied on over public Wi-Fi or shared networks.",
+        "Browsers show scary 'Not Secure' or 'Your connection is not private' warnings that make visitors leave.",
+        "Outdated encryption or expired certificates let attackers tamper with pages in transit."
+      ],
+      "bad_vs_safe": {
+        "bad": "http://mysite.com loads directly -> anyone on the network can read login passwords in plain text.",
+        "safe": "http:// automatically redirects to https://mysite.com with TLS 1.2/1.3 and a valid certificate -> locked padlock."
+      },
+      "no_code_check": "Open your site in Chrome/Edge and click the padlock or tune icon left of the URL bar: it should say 'Connection is secure' and show http:// automatically changing to https://.",
       "owasp": "A04:2025 - Cryptographic Failures",
       "one_liner": "Verifies that traffic travels over modern, trusted HTTPS encryption instead of readable plaintext HTTP.",
       "what_it_is": "Transport Layer Security (TLS) is the cryptographic protocol behind HTTPS that wraps every HTTP request and response inside an encrypted tunnel between a visitor's browser and your web server. A valid TLS setup relies on two core elements: a trusted digital certificate signed by a recognized Certificate Authority (CA) that proves the server's identity, and a modern protocol version such as TLS 1.2 or TLS 1.3. When users type a bare domain name, browsers often try plain HTTP first, so servers also need an automatic redirect to HTTPS and a Strict-Transport-Security policy.",
@@ -49,6 +61,18 @@
     },
     "02_http_headers": {
       "title": "HTTP Security Headers",
+      "plain_title": "2. Browser Shield Rules (Security Headers)",
+      "ten_second_summary": "Checks 6 safety rules your website sends to the visitor's browser so it blocks fake overlays, unwanted scripts, and camera/mic snooping.",
+      "if_not_fixed": [
+        "Hackers can hide your site inside an invisible frame to trick users into clicking fake buttons (Clickjacking).",
+        "Injected scripts or uploaded files disguised as text/images can run inside a visitor's browser.",
+        "Private URL details or browser permissions like camera/location can leak to outside sites."
+      ],
+      "bad_vs_safe": {
+        "bad": "Server sends HTML with zero shield headers -> browser allows framing, unknown scripts, and MIME guessing.",
+        "safe": "Server attaches CSP, HSTS, X-Frame-Options: DENY, nosniff, Referrer-Policy, and Permissions-Policy -> browser blocks traps automatically."
+      },
+      "no_code_check": "Right-click your page -> Inspect -> Network tab -> reload page -> click the first page name -> look under Response Headers for Content-Security-Policy and X-Frame-Options.",
       "owasp": "A02:2025 - Security Misconfiguration",
       "one_liner": "Checks 6 essential browser defense headers that restrict scripts, framing, MIME sniffing, and referrer leakage.",
       "what_it_is": "HTTP security headers are instructions sent by your web server inside every HTTP response that tell the visitor's browser which safety rules to enforce while rendering the page. WebShield inspects six high-impact headers: Content-Security-Policy (CSP), Strict-Transport-Security (HSTS), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy. Rather than only checking if a header name exists, the scanner also inspects directive quality so overly permissive values like unsafe-inline scripts, wildcard sources, or short HSTS durations are caught early.",
@@ -99,6 +123,18 @@
     },
     "03_cookie_security": {
       "title": "Cookie Security Flags",
+      "plain_title": "3. Login Cookie Locks (Session Protection)",
+      "ten_second_summary": "Checks whether login and session cookies have safety locks so scripts cannot steal them and fake websites cannot misuse them.",
+      "if_not_fixed": [
+        "If an attacker runs a tiny script on your page, they can steal the user's login cookie and hijack their account.",
+        "Without the Secure lock, login cookies can accidentally leak over unencrypted http:// links.",
+        "Without SameSite protection, opening another malicious tab can quietly trigger actions on your logged-in account."
+      ],
+      "bad_vs_safe": {
+        "bad": "Set-Cookie: session_id=abc123; Path=/ -> readable by JavaScript and sent over plain http://.",
+        "safe": "Set-Cookie: session_id=abc123; HttpOnly; Secure; SameSite=Lax -> locked away from scripts and unencrypted links."
+      },
+      "no_code_check": "In browser DevTools (F12) -> Application tab -> Cookies -> click your site: make sure your login/session cookies have checkmarks under HttpOnly, Secure, and SameSite.",
       "owasp": "A02:2025 - Security Misconfiguration",
       "one_liner": "Audits every Set-Cookie header for HttpOnly, Secure, and SameSite flags protecting user sessions.",
       "what_it_is": "Cookies allow stateless HTTP applications to remember logged-in users across page loads using small tokens stored in the browser via Set-Cookie headers. Each cookie can carry security attributes that control how the browser handles it: HttpOnly hides the cookie from JavaScript APIs like document.cookie, Secure limits transmission strictly to encrypted HTTPS connections, and SameSite controls whether the cookie is automatically attached when another website initiates a request to yours.",
@@ -141,6 +177,18 @@
     },
     "04_cors_methods": {
       "title": "CORS Policy & HTTP Methods",
+      "plain_title": "4. Website Data Sharing Rules (CORS & Methods)",
+      "ten_second_summary": "Makes sure random external websites cannot silently read private data from your site, and disables dangerous server commands.",
+      "if_not_fixed": [
+        "A malicious website opened in another browser tab could read private API responses while a user is logged in.",
+        "Risky commands like PUT, DELETE, or TRACE left turned on expose extra ways to modify or probe your server.",
+        "Combining wild trust rules with logged-in credentials lets outsiders act as your users."
+      ],
+      "bad_vs_safe": {
+        "bad": "Server mirrors any website origin with credentials allowed AND leaves PUT/DELETE/TRACE enabled.",
+        "safe": "Server trusts only your own listed domain(s) and allows only needed actions like GET, POST, HEAD, OPTIONS."
+      },
+      "no_code_check": "Open DevTools -> Network tab on your site and verify API responses do not advertise Access-Control-Allow-Origin: * alongside private account endpoints.",
       "owasp": "A02:2025 - Security Misconfiguration",
       "one_liner": "Checks Cross-Origin Resource Sharing trust rules and whether dangerous HTTP methods are enabled.",
       "what_it_is": "Browsers enforce the Same-Origin Policy so scripts on one website cannot freely read private data from another website. Cross-Origin Resource Sharing (CORS) lets a server selectively relax that rule using Access-Control-Allow-Origin and Access-Control-Allow-Credentials headers. Separately, web servers advertise supported HTTP verbs (such as GET, POST, PUT, DELETE, or TRACE) in response to an OPTIONS request. WebShield sends a harmless untrusted Origin header and one OPTIONS probe to verify least-privilege defaults.",
@@ -183,6 +231,18 @@
     },
     "05_exposed_paths": {
       "title": "Exposed Paths & Sensitive Files",
+      "plain_title": "5. Hidden Files & Admin Doors",
+      "ten_second_summary": "Checks that secret files like .env passwords, .git code history, server info pages, and open admin doors are not left public.",
+      "if_not_fixed": [
+        "Anyone can download your .env file and steal database passwords, Stripe keys, or JWT secrets.",
+        "Leaving .git accessible can expose your entire private source code to outsiders.",
+        "Public /admin or /phpinfo.php pages give attackers direct targets and server secrets."
+      ],
+      "bad_vs_safe": {
+        "bad": "Visiting https://yoursite.com/.env downloads DB_PASSWORD=secret123 in plain sight.",
+        "safe": "Visiting /.env or /.git/config returns HTTP 404 Not Found or 403 Forbidden (never the file contents)."
+      },
+      "no_code_check": "In a new browser tab, visit https://yoursite.com/.env and https://yoursite.com/.git/config — both must show 'Not Found' or 'Forbidden', never configuration keys.",
       "owasp": "A02:2025 - Security Misconfiguration",
       "one_liner": "Detects accidentally published secrets, git metadata, and admin panels while filtering Soft-404 false positives.",
       "what_it_is": "Web deployments often sit inside project directories containing environment files (.env), version-control folders (.git/config), diagnostic scripts (phpinfo.php, server-status), or unguarded admin routes (/admin). Before probing those sensitive paths, WebShield first requests a guaranteed non-existent random URL to learn how the server handles missing pages. Comparing each response against that baseline prevents 'Soft-404' catch-all pages—which return HTTP 200 with a friendly template—from triggering false alarms across every probed route.",
@@ -225,6 +285,17 @@
     },
     "06_version_disclosure": {
       "title": "Server Banner & Version Disclosure",
+      "plain_title": "6. Hiding Software Versions",
+      "ten_second_summary": "Checks if your site accidentally broadcasts exact software version numbers that help automated hackers pick matching attacks.",
+      "if_not_fixed": [
+        "Hackers scan the internet for exact versions (like Apache/2.4.49 or PHP/7.4.3) to run known exploits automatically.",
+        "Attackers spend far less time guessing what technology stack and weak points your backend uses."
+      ],
+      "bad_vs_safe": {
+        "bad": "Response header reveals Server: Apache/2.4.49 and X-Powered-By: PHP/7.4.3.",
+        "safe": "Response hides X-Powered-By and shows only a generic Server name with zero version numbers."
+      },
+      "no_code_check": "In browser DevTools -> Network -> click your page -> Response Headers: check that Server has no version digits and X-Powered-By is absent.",
       "owasp": "A02:2025 - Security Misconfiguration",
       "one_liner": "Identifies HTTP headers that advertise exact web server, language runtime, or framework version numbers.",
       "what_it_is": "Many web servers and application frameworks automatically attach identifying headers—such as Server, X-Powered-By, X-AspNet-Version, or X-Generator—to every HTTP response they send. While a generic label such as 'cloudflare' reveals minimal detail about internal components, banners containing exact software names and version numbers (for example, 'Apache/2.4.49' or 'PHP/7.4.3') tell external visitors precisely which software stack, runtime language, and patch level is running behind the endpoint.",
@@ -267,6 +338,17 @@
     },
     "07_forms_hygiene": {
       "title": "Forms, CSRF & Reflection Hygiene",
+      "plain_title": "7. Safe Forms & Input Handling",
+      "ten_second_summary": "Checks that login/submit forms include hidden forgery tokens and that search/input boxes safely escape < > script symbols.",
+      "if_not_fixed": [
+        "Without a CSRF form token, a malicious link on another site can silently submit forms as a logged-in user.",
+        "Without HTML escaping, typing <script> tags into a search bar could run malicious code in a visitor's browser (XSS)."
+      ],
+      "bad_vs_safe": {
+        "bad": "<form method='POST'> has no hidden token, and searching '<test>' prints raw '<test>' unescaped into HTML.",
+        "safe": "Every POST form carries a hidden csrf_token field, and printed user text turns '<' into safe '&lt;' text."
+      },
+      "no_code_check": "Right-click a form on your site -> Inspect -> confirm there is a hidden input with csrf or token in its name; in search boxes, make sure typing <b>hello</b> shows literal text instead of bold text.",
       "owasp": "A05:2025 - Injection / CSRF Hygiene",
       "one_liner": "Passively checks POST forms for anti-CSRF tokens and tests a benign GET parameter for unencoded output.",
       "what_it_is": "WebShield inspects HTML forms passively without submitting POST data or sending attack scripts. First, it scans every POST form for hidden anti-CSRF tokens—unpredictable values tied to a user's session that prove form submissions originated intentionally from your own page. Second, it sends one harmless GET request containing a benign marker string with punctuation characters to see whether the server HTML-encodes echoed input or prints those raw characters verbatim into the page.",

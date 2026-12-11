@@ -1,17 +1,39 @@
-{% macro fix_pack(module_id, fix_items, stacks, stack_labels, merged_stack_snippets, stack_guide, open_by_default=false) %}
+{% macro fix_pack(module_id, fix_items, stacks, stack_labels, merged_stack_snippets, stack_guide, ai_prompt='', open_by_default=false) %}
 {% if fix_items %}
 <details class="fix-pack" data-fix-pack="{{ module_id }}"{% if open_by_default %} open{% endif %}>
   <summary class="fix-pack__bar">
     <span class="fix-pack__bar-left">
-      <span><span class="prompt-arrow">&gt;</span>fix/copy_paste</span>
+      <span><span class="prompt-arrow">&gt;</span>fix/ai_prompt_or_code</span>
       <span class="fix-pack__count">{{ fix_items|length }} fix{% if fix_items|length != 1 %}es{% endif %} ready</span>
     </span>
     <span class="fix-pack__bar-right">
-      <span class="pill-tag">[4 STACKS]</span>
-      <span class="concept-panel__hint fix-pack__hint--open">[show code]</span>
-      <span class="concept-panel__hint fix-pack__hint--close">[hide code]</span>
+      <span class="pill-tag">[AI + 4 STACKS]</span>
+      <span class="concept-panel__hint fix-pack__hint--open">[show fix steps]</span>
+      <span class="concept-panel__hint fix-pack__hint--close">[hide fix steps]</span>
     </span>
   </summary>
+
+  {% if ai_prompt %}
+  <div class="ai-prompt-box ai-prompt-box--inline">
+    <div class="ai-prompt-box__head">
+      <div>
+        <strong>Built your website with AI (ChatGPT, Cursor, Claude, Lovable, Bolt)?</strong>
+        <p class="ai-prompt-box__sub">Don't know which file to edit? Copy this prompt into your AI chat and it will apply these fixes into your exact files.</p>
+      </div>
+      <button
+        class="btn btn--primary btn--sm"
+        type="button"
+        data-copy-text="{{ ai_prompt }}"
+      >
+        [copy AI fix prompt]
+      </button>
+    </div>
+    <details class="ai-prompt-preview">
+      <summary>[preview prompt text]</summary>
+      <pre class="fix-code fix-code--prompt" tabindex="0"><code>{{ ai_prompt }}</code></pre>
+    </details>
+  </div>
+  {% endif %}
 
   <div class="fix-tabs" role="tablist" aria-label="Remediation stack for {{ module_id }}">
     {% for stack in stacks %}
@@ -32,6 +54,7 @@
 
   {% for stack in stacks %}
   {% set label = stack_labels.get(stack, stack) %}
+  {% set guide = stack_guide.get(stack, {}) %}
   <div
     id="panel-{{ module_id }}-{{ stack }}"
     class="fix-panel"
@@ -44,11 +67,19 @@
       <button
         class="btn-copy"
         type="button"
-        data-copy-all="{{ merged_stack_snippets.get(stack, '') }}"
+        data-copy-text="{{ merged_stack_snippets.get(stack, '') }}"
       >
         [copy all for {{ label }}]
       </button>
     </div>
+
+    {% if guide %}
+    <div class="stack-placement-tip" role="note">
+      <strong>Where to paste ({{ guide.role }}):</strong>
+      {% if guide.file %}<span>File: <code>{{ guide.file }}</code> &mdash; </span>{% endif %}
+      <span>{{ guide.where }}</span>
+    </div>
+    {% endif %}
 
     {% for fi in fix_items %}
     <div class="fix-issue">

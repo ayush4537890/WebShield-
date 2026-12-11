@@ -8,18 +8,35 @@
   <div class="terminal-card">
     <div class="terminal-card__bar">
       <span id="learn-heading" class="terminal-card__title">
-        <span class="prompt-arrow">&gt;</span>learn/concepts
+        <span class="prompt-arrow">&gt;</span>learn/plain_english_guide
       </span>
-      <span class="pill-tag">[7 MODULES]</span>
+      <span class="pill-tag">[7 CHECKS · BEGINNER READY]</span>
     </div>
     <div class="terminal-card__body">
-      <p style="color: var(--text-secondary); margin-top: 0;">
-        Plain-English security reference explaining what each WebShield audit checks, why it matters,
-        how misconfigurations happen, and safe ways to verify fixes yourself.
+      <p class="learn-intro">
+        New to web security or built your site with AI? Start with the plain-English summary, real-life risks,
+        and <strong>Unsafe vs. Safe</strong> examples below. Expand <strong>Technical &amp; OWASP Details</strong>
+        only when you want developer commands and standards.
       </p>
 
+      <div id="learn-mode-controls" class="learn-controls" hidden>
+        <div class="controls-group">
+          <span class="controls-label">&gt; reading level:</span>
+          <button id="learn-mode-simple" class="ctrl-pill is-active" type="button" data-learn-mode="simple">
+            Simple Overview
+          </button>
+          <button id="learn-mode-tech" class="ctrl-pill" type="button" data-learn-mode="technical">
+            Full Technical Guide
+          </button>
+        </div>
+        <div class="controls-group">
+          <button id="learn-expand-all" class="mini-btn" type="button">[expand all 7]</button>
+          <button id="learn-collapse-all" class="mini-btn" type="button">[collapse all]</button>
+        </div>
+      </div>
+
       {% for mod in modules %}
-      {{ concept_panel(mod.module_id, mod) }}
+      {{ concept_panel(mod.module_id, mod, open_by_default=true) }}
       {% endfor %}
     </div>
   </div>
@@ -45,4 +62,8 @@
     </div>
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/learn.js') }}" defer></script>
 {% endblock %}

@@ -178,6 +178,14 @@ def _validate_scan_submission(
         allow_localhost=config.ALLOW_LOCALHOST,
     )
     if not is_valid:
+        if config.IS_VERCEL and 'blocked by policy' in err_msg.lower():
+            return (
+                False,
+                '',
+                'A cloud website cannot scan localhost on your computer directly. '
+                'Expose your local port with a free tunnel (cloudflared tunnel --url http://localhost:3000) '
+                'OR run WebShield locally on your PC (python app.py).',
+            )
         return False, '', err_msg
     return True, normalized_url, ''
 
@@ -206,6 +214,7 @@ def create_app(database_path: str | None = None) -> Flask:
         message: str,
         status_code: int,
         target_url: str = '',
+        show_localhost_cloud_help: bool = False,
     ) -> tuple[str, int]:
         return (
             render_template(
@@ -214,6 +223,7 @@ def create_app(database_path: str | None = None) -> Flask:
                 error_code=code,
                 error_message=message,
                 target_url=target_url,
+                show_localhost_cloud_help=show_localhost_cloud_help,
             ),
             status_code,
         )
@@ -350,7 +360,15 @@ def create_app(database_path: str | None = None) -> Flask:
         if not ok:
             code = 'AUTH_GATE_BLOCKED' if 'authorization' in err_msg.lower() else 'SCAN_BLOCKED_OR_FAILED'
             title = 'Authorization Required' if code == 'AUTH_GATE_BLOCKED' else 'Audit Target Rejected or Unreachable'
-            return _render_error(title, code, err_msg, 400, target_url=target_url)
+            show_local_help = config.IS_VERCEL and 'cannot scan localhost' in err_msg.lower()
+            return _render_error(
+                title,
+                code,
+                err_msg,
+                400,
+                target_url=target_url,
+                show_localhost_cloud_help=show_local_help,
+            )
 
         try:
             scan_data = controller.run_scan(

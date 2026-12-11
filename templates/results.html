@@ -63,7 +63,8 @@
             </div>
 
             <div class="report-downloads">
-              <span class="report-downloads__label">&gt; export:</span>
+              <span class="report-downloads__label">&gt; actions:</span>
+              <a class="btn btn--primary" href="{{ url_for('index', target=scan.target_url) }}">re-scan this url</a>
               <a class="btn btn--secondary" href="{{ url_for('download_report_pdf', scan_id=scan.id) }}">download pdf</a>
               <a class="btn btn--secondary" href="{{ url_for('download_report_html', scan_id=scan.id) }}">download html</a>
               <a class="btn btn--secondary" href="{{ url_for('download_report_json', scan_id=scan.id) }}">download json</a>
@@ -71,6 +72,32 @@
             </div>
           </div>
         </div>
+
+        {% if master_ai_prompt %}
+        <div class="ai-prompt-box ai-prompt-box--hero">
+          <div class="ai-prompt-box__head">
+            <div>
+              <div class="ai-prompt-box__eyebrow">&gt; built with AI or unsure where to paste fixes?</div>
+              <strong>Fix All {{ issue_count_val|default(scan.summary_counts.fail + scan.summary_counts.warn) }} Issues in 1 Step With Your AI Tool</strong>
+              <p class="ai-prompt-box__sub">
+                Copy this prompt and paste it into ChatGPT, Cursor, Claude, Lovable, Bolt, or Antigravity &mdash; then click <strong>re-scan this url</strong> after updating.
+              </p>
+            </div>
+            <button
+              id="copy-master-ai-btn"
+              class="btn btn--primary"
+              type="button"
+              data-copy-target="master-ai-prompt-text"
+            >
+              [copy all fixes as AI prompt]
+            </button>
+          </div>
+          <details class="ai-prompt-preview">
+            <summary>[preview full AI prompt]</summary>
+            <pre id="master-ai-prompt-text" class="fix-code fix-code--prompt" tabindex="0"><code>{{ master_ai_prompt }}</code></pre>
+          </details>
+        </div>
+        {% endif %}
 
         {% if top_priorities %}
         <div class="priorities-box">
@@ -157,7 +184,7 @@
       </div>
     </div>
     <p id="global-stack-tip" class="controls-bar__tip" data-stack-guides="{{ stack_guide|tojson|forceescape }}">
-      Pick the <strong>1 stack</strong> your website uses (Nginx/Apache for proxies; Express.js/Flask for app code).
+      Pick your <strong>1 stack</strong> below (Nginx/Apache for servers; Express.js/Flask for code), OR use <strong>Copy AI Fix Prompt</strong> if you built with AI / Next.js / Vercel.
     </p>
   </section>
 
@@ -231,7 +258,7 @@
             aria-selected="false"
             tabindex="-1"
           >
-            Code Fix ({{ item.fix_items|length }})
+            How to Fix ({{ item.fix_items|length }})
           </button>
           {% endif %}
           {% if item.concept %}
@@ -250,6 +277,12 @@
 
         <div class="card-pane" data-card-pane="findings">
           <p class="audit-card__summary">{{ item.summary }}</p>
+
+          {% if item.status in ('FAIL', 'WARN') and item.if_not_fixed %}
+          <div class="risk-callout" role="note">
+            <strong>What happens if not fixed:</strong> {{ item.if_not_fixed[0] }}
+          </div>
+          {% endif %}
 
           {% if item.primary_findings %}
           <div class="audit-block-title">what we found</div>
@@ -292,7 +325,7 @@
 
         {% if item.fix_items %}
         <div class="card-pane" data-card-pane="fix">
-          {{ fix_pack(item.module_id, item.fix_items, stacks, stack_labels, item.merged_stack_snippets, stack_guide, open_by_default=open_fix) }}
+          {{ fix_pack(item.module_id, item.fix_items, stacks, stack_labels, item.merged_stack_snippets, stack_guide, item.ai_prompt, open_by_default=open_fix) }}
         </div>
         {% endif %}
 

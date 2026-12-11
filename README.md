@@ -19,6 +19,20 @@ WebShield is a lightweight, zero-cost, browser-based non-intrusive web applicati
 - **History & Reports**: Searchable, grade-filtered, paginated `/history` page with statistics and delete cascade; per-scan redacted JSON, standalone printable HTML, and A4 PDF report exports (`/scan/<id>/report.{json,html,pdf}`).
 - **Built-In Offline Demo Targets**: `/demo-weak` (Grade **F**, score `< 40`) and `/demo-secure` (Grade **A**, score `90–100`).
 
+## Quick Start: Scan Your Own `localhost` App Locally
+
+Because cloud servers cannot reach `localhost` on your personal PC, clone and run WebShield locally when testing local projects (`http://localhost:3000`, `http://127.0.0.1:8000`, etc.):
+
+```bash
+git clone https://github.com/ayush4537890/WebShield-.git
+cd WebShield-
+python -m venv .venv
+pip install -r requirements.txt
+python app.py
+```
+
+Open `http://127.0.0.1:5000` in your browser (`ALLOW_LOCALHOST` is enabled automatically when running locally).
+
 ## Windows PowerShell Setup & Launch
 
 1. Open PowerShell in `e:\websheild`:

@@ -286,6 +286,13 @@ def generate_pdf_report(scan_id: int, db_path: str | None = None) -> tuple[bytes
             Paragraph(sanitize_pdf_text(f"OWASP: {mod['owasp_category']}"), mono_style),
             Paragraph(sanitize_pdf_text(mod['summary']), body_style),
         ]
+        if mod.get('impact_note'):
+            head_block.append(
+                Paragraph(
+                    f"<b>If Not Fixed:</b> {sanitize_pdf_text(mod['impact_note'])}",
+                    body_style,
+                )
+            )
         story.append(KeepTogether(head_block))
 
         findings = list(mod.get('findings') or [])[:max_lines]

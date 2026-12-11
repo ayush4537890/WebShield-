@@ -242,7 +242,7 @@ WebShield audits any web app regardless of backend technology. Each fix pack off
 
 ## 7. Automated Verification & Launch Commands
 
-### Test Suite Coverage (`51/51 Passed`)
+### Test Suite Coverage (`56/56 Passed`)
 - [test_validator.py](file:///e:/websheild/tests/test_validator.py) — URL validation, SSRF IP blocking, DNS rebinding mock, redirect-to-SSRF blocking, `RequestBudget` cap.
 - [test_scoring.py](file:///e:/websheild/tests/test_scoring.py) — Score clamping (`0–100`), all `A`/`B`/`C`/`D`/`F` grade boundaries, summary counts.
 - [test_scanners.py](file:///e:/websheild/tests/test_scanners.py) — Standardized schema across all 7 modules, multi-`Set-Cookie` date-comma handling, Soft-404 baseline filter, Module 7 heuristic note.
@@ -254,7 +254,8 @@ WebShield audits any web app regardless of backend technology. Each fix pack off
 - [test_history.py](file:///e:/websheild/tests/test_history.py) — Pagination, literal `%`/`_` LIKE escaping, stats, cascade delete, `msg` whitelist, migration of [phase1.db](file:///e:/websheild/tests/fixtures/phase1.db).
 - [test_security_p2.py](file:///e:/websheild/tests/test_security_p2.py) — `Host` allowlist, same-origin POST guard, non-demo headers, zero `Set-Cookie`, `DEBUG` default `False`, styled `500` handler.
 - [test_e2e_phase2.py](file:///e:/websheild/tests/test_e2e_phase2.py) — Live SSE, reports, history, failure paths, and no-JS `POST /scan` fallback.
-- [test_vercel_compat.py](file:///e:/websheild/tests/test_vercel_compat.py) — `vercel.json` zero-config Flask setup (`app.py`), static asset serving, `IS_VERCEL` `/tmp` DB & `ALLOW_LOCALHOST` defaults, `.vercel.app` host guard, and `ProxyFix`.
+- [test_vercel_compat.py](file:///e:/websheild/tests/test_vercel_compat.py) — `vercel.json` zero-config Flask setup (`app.py`), static asset serving, `IS_VERCEL` `/tmp` DB & `ALLOW_LOCALHOST` defaults, `.vercel.app` host guard, `ProxyFix`, and single-request `/scan/stream` NDJSON.
+- [test_ux_ai_learn.py](file:///e:/websheild/tests/test_ux_ai_learn.py) — Beginner-friendly `/learn` (`Simple Overview` vs `Full Technical Guide`), `Unsafe vs. Safe` examples, `[Copy AI Fix Prompt]` (master + per-module), stack file-placement guides, `re-scan` prefill, report impact notes, and Vercel `localhost` guidance.
 
 ### Run Tests & Launch WebShield (Windows PowerShell)
 ```powershell
@@ -262,7 +263,7 @@ cd e:\websheild
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 
-# Run full automated test suite (51 tests)
+# Run full automated test suite (56 tests)
 .\.venv\Scripts\python.exe -m pytest -v
 
 # Start WebShield (debug OFF by default; open http://127.0.0.1:5000)

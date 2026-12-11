@@ -24,19 +24,23 @@ SECRET_KV_RE = re.compile(
 STACK_USAGE_GUIDE = {
     'nginx': {
         'role': 'Web Server / Reverse Proxy',
-        'where': 'Paste inside your server { ... } block in nginx.conf or sites-available/<site>, then run nginx -t and reload Nginx.',
+        'file': 'nginx.conf or /etc/nginx/sites-available/<your-site>',
+        'where': 'Open nginx.conf (or sites-available/<site>), paste inside server { ... }, then run nginx -t and reload Nginx.',
     },
     'apache': {
         'role': 'Web Server / Reverse Proxy',
-        'where': 'Paste inside <VirtualHost> (or .htaccess where enabled), then run apachectl configtest and reload Apache.',
+        'file': '.htaccess or <VirtualHost> config',
+        'where': 'Open your site .htaccess (or <VirtualHost> block), paste inside, then run apachectl configtest and reload Apache.',
     },
     'express': {
         'role': 'Node.js Backend App',
-        'where': 'Paste into your Express entrypoint (app.js or server.js) before route handlers, then restart Node.',
+        'file': 'app.js or server.js (main Express entrypoint)',
+        'where': 'Open app.js / server.js, paste near the top before your route definitions, then restart Node.',
     },
     'flask': {
         'role': 'Python Backend App',
-        'where': 'Paste into your Flask app factory or app.py, then restart your Python/WSGI server.',
+        'file': 'app.py (or Flask create_app() factory)',
+        'where': 'Open app.py (where app = Flask(...) is defined), paste before routes, then restart Python/Flask.',
     },
 }
 
@@ -205,11 +209,19 @@ def build_report_model(scan_id: int, db_path: str | None = None) -> dict[str, An
     if scan is None:
         return None
 
+    concepts_modules = load_concepts().get('modules', {})
     modules_out: list[dict[str, Any]] = []
     for item in scan['results']:
         raw_evidence = dict(item.get('evidence') or {})
         raw_issue_keys = list(raw_evidence.get('issue_keys') or [])
         valid_keys = normalize_issue_keys(item['module_id'], raw_issue_keys)
+        concept_obj = concepts_modules.get(item['module_id']) or {}
+        if_not_fixed = list(concept_obj.get('if_not_fixed') or [])
+        impact_note = (
+            if_not_fixed[0]
+            if item.get('status') in ('FAIL', 'WARN') and if_not_fixed
+            else ''
+        )
         modules_out.append(
             {
                 'module_id': item['module_id'],
@@ -219,6 +231,7 @@ def build_report_model(scan_id: int, db_path: str | None = None) -> dict[str, An
                 'score_deduction': item['score_deduction'],
                 'owasp_category': item['owasp_category'],
                 'summary': item['summary'],
+                'impact_note': impact_note,
                 'findings': list(item.get('findings') or []),
                 'remediation': list(item.get('remediation') or []),
                 'heuristic_note': item.get('heuristic_note'),
@@ -246,6 +259,73 @@ def build_report_model(scan_id: int, db_path: str | None = None) -> dict[str, An
         'modules': modules_out,
         'disclaimer': REPORT_DISCLAIMER,
     }
+
+
+def _build_module_ai_prompt(
+    target_url: str,
+    module_name: str,
+    owasp_category: str,
+    findings: list[str],
+    fix_items: list[dict[str, Any]],
+) -> str:
+    """Build a beginner-ready prompt to paste into ChatGPT, Cursor, Claude, or Antigravity."""
+    if not fix_items:
+        return ''
+
+    lines = [
+        'I ran a WebShield security check on my website and need help fixing this issue safely.',
+        f'Target URL: {target_url}',
+        f'Check: {module_name} ({owasp_category})',
+        '',
+        'Issues detected:',
+    ]
+    for finding in findings[:6]:
+        cleaned = _redact_string(str(finding).strip(), max_len=240)
+        if cleaned:
+            lines.append(f'- {cleaned}')
+
+    lines.extend(['', 'Required security fixes to apply:'])
+    for fi in fix_items:
+        lines.append(f"- {fi['title']}: {fi['explain']}")
+        lines.append(f"  Verify target: {fi['verify']}")
+
+    lines.extend([
+        '',
+        'Please inspect my existing codebase (whether Next.js, React, Express, Flask, Nginx, Apache, or Vercel),',
+        'tell me which exact file(s) need changes, update them without breaking existing features or demo routes,',
+        'and tell me how to verify the fix after updating.',
+    ])
+    return '\n'.join(lines)
+
+
+def _build_master_ai_prompt(scan: dict[str, Any], ordered_cards: list[dict[str, Any]]) -> str:
+    """Build one combined AI prompt covering all FAIL/WARN modules for the audited site."""
+    failing = [card for card in ordered_cards if card.get('status') in ('FAIL', 'WARN') and card.get('fix_items')]
+    if not failing:
+        return ''
+
+    lines = [
+        'I scanned my website with WebShield and want you to fix all detected security issues in my codebase.',
+        f"Target URL: {scan['target_url']}",
+        f"Current Score: {scan['score']}/100 (Grade {scan['grade']})",
+        '',
+        'Fix every item below in priority order:',
+    ]
+    for card in failing:
+        lines.append('')
+        lines.append(f"## {card['module_name']} [{card['status']} · {card['severity']} · -{card['score_deduction']} pts]")
+        for fi in card['fix_items']:
+            lines.append(f"- {fi['title']}: {fi['explain']}")
+            lines.append(f"  Expected check: {fi['verify']}")
+
+    lines.extend([
+        '',
+        'Instructions:',
+        '1. Detect my framework/host setup (e.g., Flask, Express, Next.js, Vercel, Nginx, Apache).',
+        '2. Update the exact project files cleanly without breaking existing routes or functionality.',
+        '3. List every modified file and how I can re-test on WebShield to confirm a higher score.',
+    ])
+    return '\n'.join(lines)
 
 
 def build_results_view(scan_id: int, db_path: str | None = None) -> dict[str, Any] | None:
@@ -305,13 +385,23 @@ def build_results_view(scan_id: int, db_path: str | None = None) -> dict[str, An
             str(item.get('status', 'INFO')).upper(),
         )
 
+        concept_obj = concepts_modules.get(module_id)
         enriched = dict(item)
         enriched['short_owasp'] = str(item.get('owasp_category', '')).split(' - ')[0]
         enriched['primary_findings'] = primary_findings
         enriched['meta_notes'] = meta_notes
-        enriched['concept'] = concepts_modules.get(module_id)
+        enriched['concept'] = concept_obj
+        enriched['plain_title'] = (concept_obj or {}).get('plain_title') or item['module_name']
+        enriched['if_not_fixed'] = list((concept_obj or {}).get('if_not_fixed') or [])
         enriched['fix_items'] = fix_items
         enriched['merged_stack_snippets'] = merged_stack_snippets
+        enriched['ai_prompt'] = _build_module_ai_prompt(
+            scan['target_url'],
+            item['module_name'],
+            item['owasp_category'],
+            list(item.get('findings') or []),
+            fix_items,
+        )
         enriched_results.append(enriched)
 
         if item['status'] in ('FAIL', 'WARN') and item.get('remediation'):
@@ -342,11 +432,13 @@ def build_results_view(scan_id: int, db_path: str | None = None) -> dict[str, An
         key=lambda r: (status_rank.get(str(r.get('status', 'INFO')).upper(), 3), r['module_id']),
     )
 
+    master_ai_prompt = _build_master_ai_prompt(scan, ordered_cards)
     scan['results'] = enriched_results
     return {
         'scan': scan,
         'ordered_cards': ordered_cards,
         'top_priorities': top_priorities,
+        'master_ai_prompt': master_ai_prompt,
         'stacks': stacks,
         'stack_labels': stack_labels,
         'comment_prefix': comment_prefix,

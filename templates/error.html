@@ -27,6 +27,23 @@
       </div>
       {% endif %}
 
+      {% if show_localhost_cloud_help %}
+      <div class="ai-prompt-box" style="margin-bottom: 1.5rem;">
+        <div class="ai-prompt-box__eyebrow">&gt; how to scan your localhost website</div>
+        <strong>Two easy ways to test a project running on your own computer:</strong>
+        <ol class="action-steps__list" style="margin-top: 0.5rem;">
+          <li>
+            <strong>Use a temporary HTTPS tunnel on this site:</strong> Run
+            <code>cloudflared tunnel --url http://localhost:3000</code> (or <code>ngrok http 3000</code>), then paste the generated <code>https://...</code> URL into WebShield.
+          </li>
+          <li>
+            <strong>Run WebShield locally (no tunnel needed):</strong> Clone the repo, run
+            <code>pip install -r requirements.txt</code> &amp; <code>python app.py</code>, then scan <code>http://localhost:3000</code> directly at <code>http://127.0.0.1:5000</code>.
+          </li>
+        </ol>
+      </div>
+      {% endif %}
+
       <div class="action-row">
         <a class="btn btn--primary" href="{{ url_for('index') }}">return to scanner</a>
         <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">view history</a>
