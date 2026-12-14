@@ -67,6 +67,90 @@
     }
   }
 
+  const protocolPill = document.getElementById('protocol-status-pill');
+  const heroSplit = document.querySelector('.hero-scan-section') || document.querySelector('.hero-split');
+  const urlInputWrap = document.getElementById('url-input-wrap');
+  const heroVisualFrame = document.getElementById('hero-visual-frame');
+  const heroReticle = document.getElementById('hero-reticle');
+  const heroReticleHost = document.getElementById('hero-reticle-host');
+
+  function updateProtocolIndicator() {
+    if (!targetInput) {
+      return;
+    }
+    const val = targetInput.value.trim();
+    const lowered = val.toLowerCase();
+    targetInput.classList.remove('url-input--https', 'url-input--http');
+    if (urlInputWrap) {
+      urlInputWrap.classList.remove('url-input-wrap--https', 'url-input-wrap--http');
+    }
+
+    if (!protocolPill) {
+      return;
+    }
+    if (lowered.startsWith('https://') && val.length > 8) {
+      protocolPill.hidden = false;
+      protocolPill.textContent = '[HTTPS LOCKED]';
+      protocolPill.className = 'protocol-pill protocol-pill--https';
+      targetInput.classList.add('url-input--https');
+      if (urlInputWrap) {
+        urlInputWrap.classList.add('url-input-wrap--https');
+      }
+    } else if (lowered.startsWith('http://') && val.length > 7) {
+      protocolPill.hidden = false;
+      protocolPill.textContent = '[HTTP · CHECKS REDIRECT]';
+      protocolPill.className = 'protocol-pill protocol-pill--http';
+      targetInput.classList.add('url-input--http');
+      if (urlInputWrap) {
+        urlInputWrap.classList.add('url-input-wrap--http');
+      }
+    } else {
+      protocolPill.hidden = true;
+      protocolPill.textContent = '';
+      protocolPill.className = 'protocol-pill';
+    }
+  }
+
+  function setScanningVisualState(active, urlStr) {
+    if (heroSplit) {
+      heroSplit.classList.toggle('is-scanning', !!active);
+    }
+    if (heroVisualFrame) {
+      heroVisualFrame.classList.toggle('is-scanning', !!active);
+    }
+    if (liveConsole) {
+      liveConsole.classList.toggle('is-active-scan', !!active);
+    }
+    if (heroReticle) {
+      heroReticle.hidden = !active;
+      if (active && heroReticleHost) {
+        let label = 'TARGET LOCKED';
+        try {
+          if (urlStr) {
+            label = 'LOCKED: ' + (new window.URL(urlStr).hostname || urlStr).slice(0, 28);
+          }
+        } catch (_) {}
+        heroReticleHost.textContent = label;
+      }
+    }
+  }
+
+  if (targetInput) {
+    targetInput.addEventListener('input', updateProtocolIndicator);
+    targetInput.addEventListener('focus', function () {
+      if (heroVisualFrame) {
+        heroVisualFrame.classList.add('is-aiming');
+      }
+      updateProtocolIndicator();
+    });
+    targetInput.addEventListener('blur', function () {
+      if (heroVisualFrame) {
+        heroVisualFrame.classList.remove('is-aiming');
+      }
+    });
+    updateProtocolIndicator();
+  }
+
   function resetSubmitButton() {
     if (submitBtn) {
       submitBtn.disabled = false;
@@ -94,17 +178,30 @@
     counterEl.textContent =
       completedCount + '/' + totalCount + ' checks · ' + pct + '% · requests ' +
       requestsUsed + '/20 · ' + elapsedStr;
+
+    const budgetLabel = document.getElementById('live-budget-label');
+    const budgetFill = document.getElementById('live-budget-fill');
+    if (budgetLabel) {
+      budgetLabel.textContent = requestsUsed + ' / 20 requests';
+    }
+    if (budgetFill) {
+      const capPct = Math.min(100, Math.round((requestsUsed / 20) * 100));
+      budgetFill.style.width = capPct + '%';
+    }
   }
 
   function updateSegment(moduleId, stateKey, cssModifier) {
     const seg = liveConsole.querySelector('[data-segment="' + moduleId + '"]');
-    if (!seg) {
-      return;
+    if (seg) {
+      seg.className = 'segment-item' + (cssModifier ? ' segment-item--' + cssModifier : '');
+      const stateEl = seg.querySelector('.segment-item__state');
+      if (stateEl) {
+        stateEl.textContent = STATE_LABELS[stateKey] || '[..]';
+      }
     }
-    seg.className = 'segment-item' + (cssModifier ? ' segment-item--' + cssModifier : '');
-    const stateEl = seg.querySelector('.segment-item__state');
-    if (stateEl) {
-      stateEl.textContent = STATE_LABELS[stateKey] || '[..]';
+    const pipeNode = liveConsole.querySelector('[data-pipeline="' + moduleId + '"]');
+    if (pipeNode) {
+      pipeNode.className = 'pipeline-node' + (cssModifier ? ' pipeline-node--' + cssModifier : '');
     }
   }
 
@@ -234,6 +331,7 @@
   }
 
   function handleConnectionDrop() {
+    setScanningVisualState(false, '');
     stopTimersAndSource();
     resetSubmitButton();
     if (statusTag) {
@@ -291,6 +389,7 @@
 
     if (eventName === 'scan_finished') {
       terminalReached = true;
+      setScanningVisualState(false, '');
       requestsUsed = Number(data.requests_used || requestsUsed);
       stopTimersAndSource();
       updateCounter();
@@ -331,6 +430,7 @@
 
     if (eventName === 'scan_error') {
       terminalReached = true;
+      setScanningVisualState(false, '');
       stopTimersAndSource();
       resetSubmitButton();
 
@@ -484,6 +584,8 @@
     }
 
     setFeedback('');
+    updateProtocolIndicator();
+    setScanningVisualState(true, rawUrl);
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'starting live audit...';
@@ -506,6 +608,7 @@
       })
       .then(function (res) {
         if (!res.body || !res.body.ok) {
+          setScanningVisualState(false, '');
           resetSubmitButton();
           setFeedback('> error: ' + ((res.body && res.body.error) || 'unable to start scan.'));
           return;
@@ -517,6 +620,7 @@
         connectStream(res.body.stream_url);
       })
       .catch(function () {
+        setScanningVisualState(false, '');
         resetSubmitButton();
         setFeedback('> error: network error starting audit stream.');
       });

@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}WebShield v2.0 — Non-Intrusive Security Audit Console{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/terminal.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/phase2.css') }}">
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
 <body>
   <div id="notice-bar" class="notice-bar" role="region" aria-label="Authorization notice">
@@ -26,19 +28,29 @@
   <header class="site-header">
     <div class="container site-header__inner">
       <a class="brand" href="{{ url_for('index') }}">
-        <span class="brand__dot" aria-hidden="true"></span>
+        <svg class="brand__shield" width="22" height="22" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M32 6L54 15V31C54 45.2 44.5 55.6 32 59C19.5 55.6 10 45.2 10 31V15L32 6Z" fill="currentColor" fill-opacity="0.12" stroke="var(--accent)" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M23 32.5L29.5 39L42 25.5" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <span>WEBSHIELD</span>
       </a>
-      <nav class="site-nav" aria-label="Primary navigation">
-        <a class="site-nav__link" href="{{ url_for('index') }}">scanner</a>
-        <a class="site-nav__link" href="{{ url_for('scan_history') }}">history</a>
-        <a class="site-nav__link" href="{{ url_for('learn_concepts') }}">learn</a>
-        <a class="site-nav__link" href="{{ url_for('demo_weak') }}">demo_weak</a>
-        <a class="site-nav__link" href="{{ url_for('demo_secure') }}">demo_secure</a>
-        <a class="btn-nav" href="{{ url_for('index') }}">new_scan</a>
+      <nav id="primary-site-nav" class="site-nav" aria-label="Primary navigation">
+        <a class="site-nav__link {% if request.endpoint == 'index' %}is-active{% endif %}" href="{{ url_for('index') }}">Scanner</a>
+        <a class="site-nav__link {% if request.endpoint in ('scan_history', 'compare_scans') %}is-active{% endif %}" href="{{ url_for('scan_history') }}">History</a>
+        <a class="site-nav__link {% if request.endpoint == 'learn_concepts' %}is-active{% endif %}" href="{{ url_for('learn_concepts') }}">Learn</a>
+        <a class="site-nav__link" href="{{ url_for('index') }}#demo-actions">Demos</a>
       </nav>
+      <div class="site-header__actions">
+        <button type="button" id="theme-toggle-btn" class="theme-toggle-btn" aria-label="Switch color theme">
+          Light Mode
+        </button>
+        <button type="button" id="nav-toggle-btn" class="nav-toggle-btn" aria-expanded="false" aria-controls="primary-site-nav">
+          menu
+        </button>
+      </div>
     </div>
   </header>
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" hidden></div>
 
   <main class="main-content">
     <div class="container">

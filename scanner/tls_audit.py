@@ -18,6 +18,8 @@ from scanner.validator import RequestBudget, SafeRequestError, safe_request
 
 MODULE_ID = '01_tls_ssl'
 SECURE_TLS_VERSIONS = {'TLSv1.2', 'TLSv1.3'}
+WEAK_CIPHER_TOKENS = ('RC4', 'DES', '3DES', 'NULL', 'EXPORT', 'EXP', 'ANON', 'MD5')
+MIN_CIPHER_BITS = 128
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -43,12 +45,13 @@ def _has_valid_hsts(headers: Any) -> tuple[bool, str | None]:
 
 
 def _inspect_tls_endpoint(host: str, port: int) -> dict[str, Any]:
-    """Connect over TLS to inspect protocol version, certificate trust, and expiry."""
+    """Connect over TLS to inspect protocol version, cipher strength, SANs, and expiry."""
     context = ssl.create_default_context()
     with socket.create_connection((host, port), timeout=config.REQUEST_TIMEOUT) as sock:
         with context.wrap_socket(sock, server_hostname=host) as ssock:
             protocol = ssock.version() or 'Unknown'
             cert = ssock.getpeercert() or {}
+            raw_cipher = ssock.cipher()
 
     not_after = cert.get('notAfter')
     days_remaining: int | None = None
@@ -58,6 +61,19 @@ def _inspect_tls_endpoint(host: str, port: int) -> dict[str, Any]:
 
     subject = dict(item[0] for item in cert.get('subject', ()) if item)
     issuer = dict(item[0] for item in cert.get('issuer', ()) if item)
+    san_domains = [
+        str(val)
+        for kind, val in (cert.get('subjectAltName') or ())
+        if str(kind).upper() == 'DNS' and val
+    ]
+
+    cipher_info: dict[str, Any] | None = None
+    if raw_cipher and len(raw_cipher) >= 3:
+        cipher_info = {
+            'name': str(raw_cipher[0]),
+            'protocol': str(raw_cipher[1]),
+            'bits': int(raw_cipher[2]) if raw_cipher[2] is not None else 0,
+        }
 
     return {
         'protocol_version': protocol,
@@ -65,6 +81,8 @@ def _inspect_tls_endpoint(host: str, port: int) -> dict[str, Any]:
         'days_remaining': days_remaining,
         'subject': subject,
         'issuer': issuer,
+        'cipher': cipher_info,
+        'san_domains': san_domains,
     }
 
 
@@ -99,22 +117,55 @@ def _check_http_to_https_redirect(host: str, budget: RequestBudget) -> dict[str,
     }
 
 
+def _is_weak_cipher(cipher_info: dict[str, Any] | None) -> bool:
+    """Return True if negotiated cipher uses weak algorithms or under-128-bit keys."""
+    if not cipher_info:
+        return False
+    name = str(cipher_info.get('name') or '').upper()
+    bits = cipher_info.get('bits')
+    if any(token in name for token in WEAK_CIPHER_TOKENS):
+        return True
+    if isinstance(bits, int) and 0 < bits < MIN_CIPHER_BITS:
+        return True
+    return False
+
+
 def _evaluate_tls_details(tls_info: dict[str, Any]) -> tuple[str, str, int, list[str], list[str]]:
-    """Evaluate TLS version and certificate expiry thresholds."""
+    """Evaluate TLS version, cipher strength, SAN coverage, and certificate expiry."""
     protocol = tls_info['protocol_version']
     days_remaining = tls_info['days_remaining']
+    cipher_info = tls_info.get('cipher')
+    san_domains = list(tls_info.get('san_domains') or [])
+
     findings: list[str] = [
         f"Negotiated TLS protocol: {protocol}.",
     ]
     issue_keys: list[str] = []
+    if cipher_info:
+        findings.append(
+            f"Negotiated cipher suite: {cipher_info.get('name', 'Unknown')} ({cipher_info.get('bits', 0)}-bit)."
+        )
     if tls_info.get('issuer'):
         issuer_org = tls_info['issuer'].get('organizationName') or tls_info['issuer'].get('commonName') or 'Unknown'
         findings.append(f"Certificate issuer: {issuer_org}.")
+    if san_domains:
+        preview = ', '.join(san_domains[:5])
+        suffix = f' (+{len(san_domains) - 5} more)' if len(san_domains) > 5 else ''
+        findings.append(f'Certificate SAN domains: {preview}{suffix}.')
     if days_remaining is not None:
         findings.append(f"Certificate expires on {tls_info['not_after']} ({days_remaining} days remaining).")
 
     if protocol not in SECURE_TLS_VERSIONS:
         findings.append(f"Deprecated or weak TLS protocol detected ({protocol}); TLS 1.2 or TLS 1.3 is required.")
+        issue_keys.append('tls_deprecated_protocol')
+        return 'FAIL', 'High', 20, findings, issue_keys
+
+    if _is_weak_cipher(cipher_info):
+        c_name = cipher_info.get('name', 'Unknown') if cipher_info else 'Unknown'
+        c_bits = cipher_info.get('bits', 0) if cipher_info else 0
+        findings.append(
+            f'Weak TLS cipher suite negotiated ({c_name}, {c_bits}-bit); disable RC4/DES/3DES and ciphers under 128 bits.'
+        )
         issue_keys.append('tls_deprecated_protocol')
         return 'FAIL', 'High', 20, findings, issue_keys
 
@@ -148,6 +199,7 @@ def run_audit(
     scheme = parsed.scheme.lower()
     host = parsed.hostname or ''
     port = parsed.port or (443 if scheme == 'https' else 80)
+    redirect_chain = list(getattr(initial_response, '_ws_redirect_chain', []) or [])
 
     emit_log(log, 'info', f'Inspecting transport scheme {scheme}:// on {host}:{port}')
 
@@ -172,6 +224,7 @@ def run_audit(
                     'host': host,
                     'port': port,
                     'tls_error': str(exc),
+                    'redirect_chain': redirect_chain,
                     'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_cert_untrusted']),
                 },
             )
@@ -192,6 +245,7 @@ def run_audit(
                     'host': host,
                     'port': port,
                     'tls_error': str(exc),
+                    'redirect_chain': redirect_chain,
                     'issue_keys': normalize_issue_keys(MODULE_ID, ['tls_cert_untrusted']),
                 },
             )
@@ -227,6 +281,7 @@ def run_audit(
                 'port': port,
                 'tls': tls_info,
                 'http_redirect_check': redirect_check,
+                'redirect_chain': redirect_chain,
                 'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
             },
         )

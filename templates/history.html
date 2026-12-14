@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_partials/grade_pill.html" import grade_pill %}
+{% from "_partials/charts.html" import history_analytics_charts %}
 
 {% block title %}Scan History — WebShield v2.0{% endblock %}
 
@@ -51,6 +52,26 @@
         </div>
       </div>
 
+      {{ history_analytics_charts(stats, history_charts) }}
+
+      {% if compare_pairs %}
+      <div class="target-compare-strip" aria-label="1-click comparison by target URL">
+        <span class="target-compare-strip__label">&gt; quick_target_diff:</span>
+        {% for pair in compare_pairs %}
+        <a
+          class="target-compare-pill"
+          href="{{ url_for('compare_scans', a=pair.first_id, b=pair.latest_id) }}"
+          title="Compare first (#{{ pair.first_id }}) vs latest (#{{ pair.latest_id }}) for {{ pair.target_url }}"
+        >
+          <span class="target-compare-pill__url">{{ pair.target_url }}</span>
+          <span class="pill-tag {% if pair.delta > 0 %}pill-tag--pass{% elif pair.delta < 0 %}pill-tag--fail{% endif %}">
+            #{{ pair.first_id }}&rarr;#{{ pair.latest_id }} ({% if pair.delta > 0 %}+{% endif %}{{ pair.delta }} pts)
+          </span>
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+
       <form class="filter-form" method="GET" action="{{ url_for('scan_history') }}">
         <div class="filter-field">
           <label class="field-label" for="history-q">search target URL</label>
@@ -77,11 +98,29 @@
         <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">[reset]</a>
       </form>
 
+      <div id="compare-toolbar" class="compare-toolbar" hidden>
+        <div class="compare-toolbar__info">
+          <span class="prompt-arrow">&gt;</span>
+          <span id="compare-count-label">Select 2 scans to compare (0/2)</span>
+        </div>
+        <div class="compare-toolbar__actions">
+          {% if scans|length >= 2 %}
+          <a class="mini-btn" href="{{ url_for('compare_scans', a=scans[1].id, b=scans[0].id) }}">
+            [compare latest 2: #{{ scans[1].id }} &rarr; #{{ scans[0].id }}]
+          </a>
+          {% endif %}
+          <button id="compare-go-btn" class="btn btn--primary btn--sm" type="button" disabled>
+            compare selected
+          </button>
+        </div>
+      </div>
+
       {% if scans %}
       <div class="history-table-wrap">
         <table class="history-table">
           <thead>
             <tr>
+              <th>cmp</th>
               <th>#</th>
               <th>target</th>
               <th>grade</th>
@@ -94,6 +133,15 @@
           <tbody>
             {% for s in scans %}
             <tr>
+              <td data-label="cmp">
+                <input
+                  type="checkbox"
+                  class="compare-check"
+                  data-compare-check="1"
+                  value="{{ s.id }}"
+                  aria-label="Select scan #{{ s.id }} for comparison"
+                >
+              </td>
               <td data-label="#">#{{ s.id }}</td>
               <td data-label="target">
                 <span class="history-target" title="{{ s.target_url }}">{{ s.target_url }}</span>
@@ -166,6 +214,22 @@
     </div>
   </div>
 </section>
+
+<dialog id="delete-confirm-dialog" class="confirm-dialog" aria-labelledby="delete-dialog-title">
+  <div class="confirm-dialog__head">
+    <span id="delete-dialog-title" class="terminal-card__title">
+      <span class="prompt-arrow">&gt;</span>confirm/delete_scan
+    </span>
+  </div>
+  <div class="confirm-dialog__body">
+    <p>Permanently delete this audit record and all its findings?</p>
+    <p class="confirm-dialog__target"><code id="delete-dialog-url"></code></p>
+    <div class="confirm-dialog__actions">
+      <button id="delete-dialog-cancel" class="btn btn--secondary btn--sm" type="button">cancel</button>
+      <button id="delete-dialog-confirm" class="btn btn--danger btn--sm" type="button">delete permanently</button>
+    </div>
+  </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}

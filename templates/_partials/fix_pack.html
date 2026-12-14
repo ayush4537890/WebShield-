@@ -100,6 +100,12 @@
         tabindex="0"
       ><code>{{ fi.snippets.get(stack, '') }}</code></pre>
       <p class="fix-issue__verify">&gt; verify: {{ fi.verify }}</p>
+      {% if fi.verify_cmd %}
+      <div class="verify-cmd-box">
+        <code class="verify-cmd-box__code">{{ fi.verify_cmd }}</code>
+        <button class="mini-btn" type="button" data-copy-text="{{ fi.verify_cmd }}">[copy cmd]</button>
+      </div>
+      {% endif %}
     </div>
     {% endfor %}
   </div>

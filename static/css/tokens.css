@@ -1,10 +1,12 @@
-/* WebShield v1.0 Phase 1 — Dark Terminal Design Tokens */
+/* WebShield v2.0 — Dark & Light Projector Design Tokens */
 
 :root {
   /* Core Surfaces */
   --bg-page: #07070a;
   --bg-card: #0e0e13;
   --bg-panel: #14141c;
+  --bg-header: rgba(7, 7, 10, 0.85);
+  --bg-code: #0a0a0f;
 
   /* Borders */
   --border-subtle: #22222b;
@@ -12,8 +14,12 @@
 
   /* Typography Colors */
   --text-primary: #ececf1;
-  --text-secondary: #9898a6;
-  --text-muted: #6b6b7a;
+  --text-secondary: #a1a1b5;
+  --text-muted: #78788c;
+  --text-code: #e2e8f0;
+  --tok-kw: #93c5fd;
+  --tok-str: #fcd34d;
+  --tok-comment: #6ee7b7;
 
   /* Primary Brand Accent */
   --accent: #10b981;
@@ -35,7 +41,34 @@
   --space-xl: 3rem;
 
   /* Font Stacks */
-  --font-display: 'Silkscreen', 'Courier New', monospace;
+  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Consolas', monospace;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-theme="light"] {
+  --bg-page: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-panel: #f1f5f9;
+  --bg-header: rgba(248, 250, 252, 0.92);
+  --bg-code: #f1f5f9;
+
+  --border-subtle: #cbd5e1;
+  --border-hover: #94a3b8;
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --text-code: #0f172a;
+  --tok-kw: #1d4ed8;
+  --tok-str: #b45309;
+  --tok-comment: #047857;
+
+  --accent: #059669;
+  --accent-glow: rgba(5, 150, 105, 0.14);
+
+  --status-pass: #047857;
+  --status-warn: #b45309;
+  --status-fail: #dc2626;
+  --status-info: #475569;
 }

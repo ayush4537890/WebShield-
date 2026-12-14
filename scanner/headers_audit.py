@@ -63,6 +63,7 @@ def run_audit(
         evidence_headers['Content-Security-Policy'] = {'present': False, 'status': 'missing'}
     else:
         csp_issues = []
+        csp_tips = []
         csp_lower = csp.lower()
         if "'unsafe-inline'" in csp_lower:
             csp_issues.append("'unsafe-inline'")
@@ -70,16 +71,24 @@ def run_audit(
             csp_issues.append("'unsafe-eval'")
         if re.search(r'(?:^|[\s;:])\*(?:$|[\s;])', csp_lower):
             csp_issues.append("wildcard '*'")
+        if re.search(r'(?:default-src|script-src)[^;]*\bdata:', csp_lower):
+            csp_issues.append("data: in script/default-src")
+        if 'default-src' not in csp_lower and 'script-src' not in csp_lower:
+            csp_issues.append("missing script-src / default-src")
+        if 'object-src' not in csp_lower and "'none'" not in csp_lower:
+            csp_tips.append("add object-src 'none'")
+        if 'base-uri' not in csp_lower:
+            csp_tips.append("add base-uri 'self'")
 
         if csp_issues:
             weak.append('Content-Security-Policy')
             issue_keys.append('hdr_csp')
             findings.append(f"Content-Security-Policy is present but uses weak directives ({', '.join(csp_issues)}).")
-            remediation.append(header_rules.get('Content-Security-Policy', {}).get('guidance', 'Remove unsafe-inline, unsafe-eval, and wildcard * from CSP.'))
-            evidence_headers['Content-Security-Policy'] = {'present': True, 'value': csp, 'status': 'weak', 'issues': csp_issues}
+            remediation.append(header_rules.get('Content-Security-Policy', {}).get('guidance', 'Remove unsafe-inline, unsafe-eval, data:, and wildcard * from CSP.'))
+            evidence_headers['Content-Security-Policy'] = {'present': True, 'value': csp, 'status': 'weak', 'issues': csp_issues, 'hardening_tips': csp_tips}
         else:
             findings.append(f'Content-Security-Policy configured: {csp}')
-            evidence_headers['Content-Security-Policy'] = {'present': True, 'value': csp, 'status': 'ok'}
+            evidence_headers['Content-Security-Policy'] = {'present': True, 'value': csp, 'status': 'ok', 'hardening_tips': csp_tips}
 
     # 2. Strict-Transport-Security
     hsts = headers.get('strict-transport-security')

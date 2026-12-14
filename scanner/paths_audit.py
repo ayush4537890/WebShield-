@@ -16,6 +16,61 @@ from scanner.validator import RequestBudget, SafeRequestError, safe_request
 
 MODULE_ID = '05_exposed_paths'
 
+ENV_LINE_RE = re.compile(r'^[A-Z][A-Z0-9_]{1,40}\s*=\s*\S+', re.MULTILINE)
+DEBUG_TRACE_SIGNATURES = (
+    ('Traceback (most recent call last):', 'Python stack traceback'),
+    ('Werkzeug Debugger', 'Interactive Werkzeug Debugger'),
+    ('You\'re seeing this error because you have <code>DEBUG = True</code>', 'Django DEBUG=True error page'),
+    ('You\'re seeing this error because you have DEBUG = True', 'Django DEBUG=True error page'),
+    ('Fatal error: Uncaught', 'Uncaught PHP Fatal error'),
+    ('SQLSTATE[', 'Exposed SQLSTATE database error'),
+    ('System.Web.HttpException', 'ASP.NET unhandled exception page'),
+)
+
+
+def _is_html_catchall_false_positive(probe_path: str, resp: Any, body: str) -> bool:
+    """Detect SPA/login HTML catch-all pages masquerading as raw dotfile or diagnostic hits."""
+    if probe_path not in {
+        '/.env',
+        '/.env.local',
+        '/.git/config',
+        '/.git/HEAD',
+        '/phpinfo.php',
+        '/server-status',
+        '/swagger.json',
+    }:
+        return False
+
+    raw_headers = {str(k).lower(): str(v).lower() for k, v in dict(getattr(resp, 'headers', {}) or {}).items()}
+    ctype = raw_headers.get('content-type', '')
+    stripped = (body or '').lstrip().lower()
+    looks_html = 'text/html' in ctype or stripped.startswith(('<!doctype', '<html'))
+    if not looks_html:
+        return False
+
+    if probe_path in {'/.env', '/.env.local'}:
+        return not bool(ENV_LINE_RE.search(body or ''))
+    if probe_path == '/.git/config':
+        return '[core]' not in stripped and '[remote' not in stripped
+    if probe_path == '/.git/HEAD':
+        return 'ref:' not in stripped
+    if probe_path == '/phpinfo.php':
+        return 'phpinfo' not in stripped and 'php version' not in stripped
+    if probe_path == '/server-status':
+        return 'server status' not in stripped and 'total accesses' not in stripped
+    if probe_path == '/swagger.json':
+        return not (stripped.startswith('{') and ('swagger' in stripped or 'openapi' in stripped))
+    return False
+
+
+def _detect_debug_stack_trace(body: str) -> str | None:
+    """Return a short signature label if an error response leaks debug/stack-trace internals."""
+    text = body or ''
+    for marker, label in DEBUG_TRACE_SIGNATURES:
+        if marker in text:
+            return label
+    return None
+
 
 def _resolve_probe_base(target_url: str) -> str:
     """Compute base URL for probing, isolating /demo-weak and /demo-secure prefixes."""
@@ -89,10 +144,13 @@ def run_audit(
     probe_base = _resolve_probe_base(target_url)
     path_issue_map = {
         '/.env': 'exposed_env',
+        '/.env.local': 'exposed_env',
         '/.git/config': 'exposed_git',
+        '/.git/HEAD': 'exposed_git',
         '/phpinfo.php': 'exposed_phpinfo',
         '/server-status': 'exposed_server_status',
         '/admin': 'exposed_admin',
+        '/swagger.json': 'exposed_admin',
     }
 
     # 1. Custom-404 baseline check BEFORE sensitive paths
@@ -101,6 +159,7 @@ def run_audit(
     baseline_status: int | None = None
     baseline_length = 0
     baseline_snippet = ''
+    baseline_body = ''
     baseline_error: str | None = None
 
     emit_log(log, 'info', f'Running Custom-404 baseline probe under {probe_base}')
@@ -129,17 +188,27 @@ def run_audit(
         )
     ]
 
+    debug_leak_label = _detect_debug_stack_trace(baseline_body)
+    if debug_leak_label:
+        issue_keys.append('paths_debug_leak')
+        findings.append(
+            f'CRITICAL error-handling leak (A10:2025): error response exposed "{debug_leak_label}".'
+        )
+        emit_log(log, 'error', f'Exposed debug/stack-trace signature detected: {debug_leak_label}')
+
     all_probes = (
-        [(p, 'critical') for p in critical_paths]
-        + [(p, 'medium') for p in medium_paths]
-        + [(p, 'info') for p in info_paths]
+        [(p, 'critical', False) for p in critical_paths]
+        + [(p, 'medium', False) for p in medium_paths]
+        + [(p, 'info', False) for p in info_paths]
+        + [('/.env.local', 'critical', True), ('/swagger.json', 'medium', True)]
     )
 
     emit_log(log, 'info', f'Probing {len(all_probes)} sensitive and informational paths with rate limiting')
-    for probe_path, tier in all_probes:
-        if budget.remaining <= 0:
-            findings.append('Stopped remaining path probes because scan request budget reached its cap.')
-            emit_log(log, 'warn', 'Path probing stopped early because request budget reached cap')
+    for probe_path, tier, is_optional in all_probes:
+        if budget.remaining <= (3 if is_optional else 0):
+            if not is_optional:
+                findings.append('Stopped remaining path probes because scan request budget reached its cap.')
+                emit_log(log, 'warn', 'Path probing stopped early because request budget reached cap')
             break
 
         if config.PATH_PROBE_DELAY > 0:
@@ -173,6 +242,17 @@ def run_audit(
                 'status_code': status_code,
                 'exposed': False,
                 'filtered_reason': 'soft_404_baseline_match',
+                'length': len(body),
+            }
+            continue
+
+        if status_code == 200 and _is_html_catchall_false_positive(probe_path, resp, body):
+            soft_404_filtered.append(probe_path)
+            probe_details[probe_path] = {
+                'tier': tier,
+                'status_code': status_code,
+                'exposed': False,
+                'filtered_reason': 'html_catchall_false_positive',
                 'length': len(body),
             }
             continue
@@ -223,6 +303,12 @@ def run_audit(
         deduction = 20
         summary = f'Exposed critical path(s) detected: {", ".join(exposed_critical)}.'
         remediation = default_remediation
+    elif debug_leak_label:
+        status = 'FAIL'
+        severity = 'High'
+        deduction = 20
+        summary = f'Debug stack trace or internal error leak detected ({debug_leak_label}).'
+        remediation = default_remediation
     elif exposed_medium:
         status = 'WARN'
         severity = 'Medium'
@@ -257,6 +343,7 @@ def run_audit(
                 'url': baseline_url,
                 'baseline_status': baseline_status,
                 'baseline_length': baseline_length,
+                'debug_leak_detected': debug_leak_label,
                 'error': baseline_error,
             },
             'soft_404_filtered_count': len(soft_404_filtered),

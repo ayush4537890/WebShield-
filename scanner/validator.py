@@ -166,6 +166,8 @@ def safe_request(
 
     current_method = method.upper()
     redirects_followed = 0
+    retried_transient = False
+    redirect_chain: list[dict[str, Any]] = []
 
     while True:
         budget.consume()
@@ -178,14 +180,36 @@ def safe_request(
                 allow_redirects=False,
                 **kwargs,
             )
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if (
+                current_method in ('GET', 'OPTIONS')
+                and not retried_transient
+                and budget.remaining > 0
+            ):
+                retried_transient = True
+                continue
+            raise SafeRequestError(f'HTTP request to {current_url} failed: {exc}') from exc
         except requests.RequestException as exc:
             raise SafeRequestError(f'HTTP request to {current_url} failed: {exc}') from exc
 
-        if not follow_redirects or response.status_code not in REDIRECT_STATUS_CODES:
-            return response
-
+        resp_scheme = urllib.parse.urlsplit(current_url).scheme.lower()
+        has_hsts = any(str(k).lower() == 'strict-transport-security' for k in dict(response.headers or {}))
         location = response.headers.get('Location')
-        if not location:
+
+        if not follow_redirects or response.status_code not in REDIRECT_STATUS_CODES or not location:
+            redirect_chain.append(
+                {
+                    'url': current_url,
+                    'status_code': int(response.status_code),
+                    'scheme': resp_scheme,
+                    'has_hsts': has_hsts,
+                    'location': None,
+                }
+            )
+            try:
+                setattr(response, '_ws_redirect_chain', redirect_chain)
+            except Exception:
+                pass
             return response
 
         if redirects_followed >= config.MAX_REDIRECTS:
@@ -200,6 +224,15 @@ def safe_request(
         if not next_valid:
             raise SafeRequestError(f'Blocked redirect to unsafe target ({next_err})')
 
+        redirect_chain.append(
+            {
+                'url': current_url,
+                'status_code': int(response.status_code),
+                'scheme': resp_scheme,
+                'has_hsts': has_hsts,
+                'location': normalized_next,
+            }
+        )
         redirects_followed += 1
         current_url = normalized_next
         if response.status_code == 303 and current_method not in ('GET', 'HEAD'):

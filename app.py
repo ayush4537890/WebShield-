@@ -19,6 +19,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     stream_with_context,
     url_for,
 )
@@ -30,7 +31,13 @@ import config
 import db
 from reports.html_report import generate_html_report
 from reports.json_report import generate_json_report
-from reports.model import build_results_view, sanitize_download_filename
+from reports.model import (
+    build_comparison_view,
+    build_history_charts,
+    build_results_view,
+    get_learn_labs,
+    sanitize_download_filename,
+)
 from reports.pdf_report import generate_pdf_report
 from scanner import controller, load_concepts, load_knowledge
 from scanner.events import EVENT_SCAN_ERROR, TERMINAL_EVENTS
@@ -343,6 +350,14 @@ def create_app(database_path: str | None = None) -> Flask:
             serverless_mode=config.SERVERLESS_MODE,
         )
 
+    @flask_app.route('/favicon.ico', methods=['GET'])
+    def favicon():
+        return send_from_directory(
+            flask_app.static_folder or os.path.join(BASE_DIR, 'static'),
+            'favicon.svg',
+            mimetype='image/svg+xml',
+        )
+
     @flask_app.route('/scan', methods=['POST'])
     def run_audit_scan():
         if not _is_same_origin_post():
@@ -565,6 +580,9 @@ def create_app(database_path: str | None = None) -> Flask:
             )
 
         stats = db.history_stats(db_path=_db_path())
+        trend_series = db.get_trend_series(limit=14, target_filter=q, db_path=_db_path())
+        compare_pairs = db.get_target_compare_pairs(db_path=_db_path())
+        history_charts = build_history_charts(stats, trend_series)
         return render_template(
             'history.html',
             scans=scans,
@@ -576,7 +594,42 @@ def create_app(database_path: str | None = None) -> Flask:
             banner_msg=banner_msg,
             banner_code=msg_code if banner_msg else '',
             stats=stats,
+            history_charts=history_charts,
+            compare_pairs=compare_pairs,
         )
+
+    @flask_app.route('/history/compare', methods=['GET'])
+    def compare_scans():
+        raw_a = (request.args.get('a') or '').strip()
+        raw_b = (request.args.get('b') or '').strip()
+        try:
+            id_a = int(raw_a)
+            id_b = int(raw_b)
+        except (TypeError, ValueError):
+            return _render_error(
+                'Invalid Comparison Request',
+                'COMPARE_INVALID_IDS',
+                'Select two valid scan records to compare side by side.',
+                400,
+            )
+
+        if id_a <= 0 or id_b <= 0:
+            return _render_error(
+                'Invalid Comparison Request',
+                'COMPARE_INVALID_IDS',
+                'Scan comparison IDs must be positive integers.',
+                400,
+            )
+
+        comp = build_comparison_view(id_a, id_b, db_path=_db_path())
+        if comp is None:
+            return _render_error(
+                'Scan Record Not Found',
+                'SCAN_NOT_FOUND',
+                'One or both selected audit records no longer exist.',
+                404,
+            )
+        return render_template('compare.html', **comp)
 
     @flask_app.route('/history/<int:scan_id>/delete', methods=['POST'])
     def delete_history_scan(scan_id: int):
@@ -604,7 +657,12 @@ def create_app(database_path: str | None = None) -> Flask:
             concepts_data.get('glossary', []),
             key=lambda item: str(item.get('term', '')).lower(),
         )
-        return render_template('learn.html', modules=ordered_modules, glossary=glossary)
+        return render_template(
+            'learn.html',
+            modules=ordered_modules,
+            glossary=glossary,
+            labs=get_learn_labs(),
+        )
 
     @flask_app.route('/scan/<int:scan_id>/report.json', methods=['GET'])
     def download_report_json(scan_id: int):

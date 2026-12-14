@@ -1,0 +1,314 @@
+{# WebShield v2.0 — Reusable Inline SVG Charts & Evidence-Driven Security Matrices #}
+
+{% macro security_radar_svg(radar, title="7-Axis Security Posture", overlay_radar=None, base_label="Latest", overlay_label="Baseline") -%}
+<div class="radar-card">
+  <div class="radar-card__head">
+    <span class="radar-card__title">&gt; {{ title }}</span>
+    {% if overlay_radar %}
+    <div class="radar-legend">
+      <span class="radar-legend__item"><span class="radar-dot radar-dot--base"></span>{{ overlay_label }}</span>
+      <span class="radar-legend__item"><span class="radar-dot radar-dot--curr"></span>{{ base_label }}</span>
+    </div>
+    {% endif %}
+  </div>
+  <svg class="radar-svg" viewBox="0 0 320 320" role="img" aria-label="{{ title }} chart across 7 checks">
+    {% for ring_pts in radar.rings %}
+    <polygon class="radar-ring" points="{{ ring_pts }}" />
+    {% endfor %}
+    {% for ax in radar.axes %}
+    <line class="radar-spoke" x1="160" y1="160" x2="{{ ax.x2 }}" y2="{{ ax.y2 }}" />
+    {% endfor %}
+    {% if overlay_radar %}
+    <polygon class="radar-poly radar-poly--overlay" points="{{ overlay_radar.polygon_points }}" />
+    {% endif %}
+    <polygon class="radar-poly radar-poly--main" points="{{ radar.polygon_points }}" />
+    {% for ax in radar.axes %}
+    <circle class="radar-vertex radar-vertex--{{ ax.status|lower }}" cx="{{ ax.vx }}" cy="{{ ax.vy }}" r="4.2">
+      <title>{{ ax.label }}: {{ ax.pct }}% ({{ ax.status }}, -{{ ax.deduction }} pts)</title>
+    </circle>
+    <text class="radar-label" x="{{ ax.lx }}" y="{{ ax.ly }}" text-anchor="{{ ax.anchor }}">{{ ax.label }}</text>
+    {% endfor %}
+  </svg>
+  {% if radar.notes %}
+  <p class="radar-note">{{ radar.notes[0] }}</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+
+{% macro header_traffic_tiles(header_tiles) -%}
+{% if header_tiles %}
+<div class="matrix-section" data-header-matrix="1">
+  <div class="audit-block-title">&gt; 6-header traffic-light matrix (click any tile to inspect)</div>
+  <div class="header-tile-grid">
+    {% for tile in header_tiles %}
+    <button
+      type="button"
+      class="header-tile header-tile--{{ tile.status }}"
+      data-header-inspect="1"
+      data-header-name="{{ tile.name }}"
+      data-header-status="{{ tile.status|upper }}"
+      data-header-desc="{{ tile.desc }}"
+      data-header-preview="{{ 'Protected by CSP frame-ancestors' if tile.covered_by_csp else (tile.preview or 'Not returned in HTTP response') }}"
+      aria-expanded="false"
+      title="{{ tile.name }}"
+    >
+      <div class="header-tile__top">
+        <span class="header-tile__name">{{ tile.short_name }}</span>
+        <span class="pill-tag pill-tag--{{ 'pass' if tile.status == 'ok' else ('warn' if tile.status == 'weak' else 'fail') }}">
+          {{ tile.status|upper }}
+        </span>
+      </div>
+      <div class="header-tile__detail">
+        {% if tile.covered_by_csp %}
+          Protected by CSP frame-ancestors
+        {% elif tile.preview %}
+          <code>{{ tile.preview }}</code>
+        {% else %}
+          Not returned in HTTP response
+        {% endif %}
+      </div>
+    </button>
+    {% endfor %}
+  </div>
+  <div id="header-inspector-drawer" class="header-inspector" hidden>
+    <div class="header-inspector__head">
+      <strong id="inspector-name">Header</strong>
+      <span id="inspector-status" class="pill-tag">INFO</span>
+    </div>
+    <p id="inspector-desc" class="header-inspector__desc"></p>
+    <div class="header-inspector__foot">
+      <code id="inspector-preview" class="header-inspector__preview"></code>
+      <button type="button" class="mini-btn" data-inspector-jump-fix="02_http_headers">[jump to fix snippet &rarr;]</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+
+{% macro priority_quadrant_svg(quadrant_nodes) -%}
+{% if quadrant_nodes %}
+<div class="quadrant-card">
+  <div class="radar-card__head">
+    <span class="radar-card__title">&gt; priority quadrant (effort vs. risk impact)</span>
+    <span class="radar-note" style="margin: 0;">Click any dot to jump to that module</span>
+  </div>
+  <svg class="quadrant-svg" viewBox="0 0 320 156" role="img" aria-label="Effort versus Risk Impact quadrant chart">
+    <rect x="44" y="14" width="128" height="62" class="quadrant-zone quadrant-zone--urgent" />
+    <rect x="172" y="14" width="136" height="62" class="quadrant-zone quadrant-zone--code" />
+    <rect x="44" y="76" width="128" height="62" class="quadrant-zone quadrant-zone--quick" />
+    <rect x="172" y="76" width="136" height="62" class="quadrant-zone quadrant-zone--later" />
+    <line class="radar-spoke" x1="172" y1="14" x2="172" y2="138" />
+    <line class="radar-spoke" x1="44" y1="76" x2="308" y2="76" />
+    <text class="quadrant-label" x="50" y="25">DO FIRST (Quick Config)</text>
+    <text class="quadrant-label" x="178" y="25">CODE CHANGE (High Risk)</text>
+    <text class="quadrant-label" x="50" y="132">QUICK POLISH</text>
+    <text class="quadrant-label" x="178" y="132">LOW IMPACT</text>
+    <text class="quadrant-axis" x="14" y="48">HIGH</text>
+    <text class="quadrant-axis" x="14" y="112">LOW</text>
+    <text class="quadrant-axis" x="176" y="150" text-anchor="middle">FIX EFFORT (LOW &rarr; HIGH)</text>
+    {% for pt in quadrant_nodes %}
+    <a class="quadrant-node" href="#card-{{ pt.module_id }}">
+      <circle class="quadrant-dot quadrant-dot--{{ pt.status|lower }}" cx="{{ pt.x }}" cy="{{ pt.y }}" r="6.5">
+        <title>{{ pt.module_name }} (-{{ pt.deduction }} pts, {{ pt.severity }})</title>
+      </circle>
+      <text class="quadrant-dot-label" x="{{ pt.x + 9 }}" y="{{ pt.y + 3 }}">{{ pt.module_id[:2] }}</text>
+    </a>
+    {% endfor %}
+  </svg>
+</div>
+{% endif %}
+{%- endmacro %}
+
+
+{% macro cookie_flag_matrix(cookie_rows, no_cookies_observed) -%}
+<div class="matrix-section">
+  <div class="audit-block-title">&gt; cookie flag matrix</div>
+  {% if no_cookies_observed %}
+  <div class="matrix-empty-note">
+    <strong>No Set-Cookie headers observed on the landing page.</strong>
+    <span>Cookies issued only after login or on API routes require authenticated scanning to verify.</span>
+  </div>
+  {% elif cookie_rows %}
+  <div class="matrix-table-wrap">
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>Cookie</th>
+          <th>HttpOnly</th>
+          <th>Secure</th>
+          <th>SameSite</th>
+          <th>Session Risk</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in cookie_rows %}
+        <tr>
+          <td><code>{{ c.name }}</code></td>
+          <td><span class="pill-tag pill-tag--{{ 'pass' if c.httponly else 'fail' }}">{{ 'YES' if c.httponly else 'MISSING' }}</span></td>
+          <td><span class="pill-tag pill-tag--{{ 'pass' if c.secure else 'fail' }}">{{ 'YES' if c.secure else 'MISSING' }}</span></td>
+          <td><span class="pill-tag pill-tag--{{ 'pass' if c.samesite in ('Strict', 'Lax') else 'warn' }}">{{ c.samesite }}</span></td>
+          <td>{{ 'Session Token' if c.is_session_like else 'Standard' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+
+{% macro probe_evidence_grid(probe_rows) -%}
+{% if probe_rows %}
+<div class="matrix-section">
+  <div class="audit-block-title">&gt; path probe audit matrix</div>
+  <div class="probe-chip-grid">
+    {% for p in probe_rows %}
+    <div class="probe-chip probe-chip--{{ p.state }}">
+      <code>{{ p.path }}</code>
+      <span>
+        {% if p.state == 'exposed' %}
+          HTTP {{ p.status_code }} EXPOSED
+        {% elif p.state == 'filtered' %}
+          SOFT-404 FILTERED
+        {% elif p.state == 'info' %}
+          HTTP {{ p.status_code }} INFO
+        {% else %}
+          HTTP {{ p.status_code or 'SAFE' }} CLEAN
+        {% endif %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+
+{% macro script_dependency_map(script_nodes, supply_summary) -%}
+{% if script_nodes or (supply_summary and (supply_summary.mixed_css_count or supply_summary.insecure_form_count or supply_summary.unsandboxed_iframe_count)) %}
+<div class="matrix-section">
+  <div class="audit-block-title">&gt; passive third-party asset &amp; integrity map</div>
+  {% if script_nodes %}
+  <div class="script-map-grid">
+    {% for node in script_nodes %}
+    <div class="script-node {% if node.mixed_http or node.outdated_label %}script-node--fail{% elif node.external and not node.sri_present %}script-node--warn{% else %}script-node--pass{% endif %}">
+      <span class="script-node__host">{{ node.host }}</span>
+      <span class="script-node__src" title="{{ node.src }}">{{ node.src }}</span>
+      <span class="script-node__tag">
+        {% if node.mixed_http %}MIXED HTTP
+        {% elif node.outdated_label %}{{ node.outdated_label }}
+        {% elif node.external and not node.sri_present %}NO SRI HASH
+        {% elif node.sri_present %}SRI VERIFIED
+        {% else %}FIRST-PARTY{% endif %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if supply_summary and (supply_summary.mixed_css_count or supply_summary.insecure_form_count or supply_summary.unsandboxed_iframe_count) %}
+  <div class="counters-row" style="margin-top: 0.6rem;">
+    {% if supply_summary.mixed_css_count %}<span class="counter-chip pill-tag--warn">Mixed CSS: {{ supply_summary.mixed_css_count }}</span>{% endif %}
+    {% if supply_summary.insecure_form_count %}<span class="counter-chip pill-tag--warn">HTTP Forms: {{ supply_summary.insecure_form_count }}</span>{% endif %}
+    {% if supply_summary.unsandboxed_iframe_count %}<span class="counter-chip pill-tag--warn">Unsandboxed Iframes: {{ supply_summary.unsandboxed_iframe_count }}</span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{%- endmacro %}
+
+
+{% macro redirect_tls_strip(redirect_chain, tls_snapshot, target_url) -%}
+{% if redirect_chain or tls_snapshot %}
+<div class="transport-strip">
+  {% if redirect_chain %}
+  <div class="transport-block">
+    <span class="transport-block__label">&gt; redirect_hop_chain</span>
+    <div class="hop-chain">
+      {% for hop in redirect_chain %}
+      <span class="hop-pill hop-pill--{{ 'pass' if hop.scheme == 'https' else 'warn' }}">
+        {{ hop.scheme|upper }} {{ hop.status_code }}{% if hop.has_hsts %} · HSTS{% endif %}
+      </span>
+      {% if not loop.last %}<span class="hop-arrow" aria-hidden="true">&rarr;</span>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  {% if tls_snapshot and tls_snapshot.protocol %}
+  <div class="transport-block">
+    <span class="transport-block__label">&gt; tls_endpoint</span>
+    <div class="hop-chain">
+      <span class="pill-tag pill-tag--pass">{{ tls_snapshot.protocol }}</span>
+      {% if tls_snapshot.cipher_name %}
+      <span class="pill-tag">{{ tls_snapshot.cipher_name }} ({{ tls_snapshot.cipher_bits }}-bit)</span>
+      {% endif %}
+      {% if tls_snapshot.days_remaining is not none %}
+      <span class="pill-tag {% if tls_snapshot.days_remaining < 30 %}pill-tag--warn{% else %}pill-tag--pass{% endif %}">
+        Cert expires in {{ tls_snapshot.days_remaining }}d
+      </span>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{%- endmacro %}
+
+
+{% macro history_analytics_charts(stats, history_charts) -%}
+{% if stats.total > 0 %}
+<div class="history-charts-grid">
+  <div class="history-chart-card">
+    <div class="radar-card__title">&gt; grade distribution ({{ stats.total }} scans)</div>
+    <div class="donut-layout">
+      <svg class="donut-svg" viewBox="0 0 42 42" width="118" height="118" role="img" aria-label="Grade distribution donut chart">
+        <circle class="donut-track" cx="21" cy="21" r="15.915" />
+        {% for seg in history_charts.donut_segments %}
+        <circle
+          cx="21"
+          cy="21"
+          r="15.915"
+          fill="transparent"
+          stroke="{{ seg.color }}"
+          stroke-width="6"
+          stroke-dasharray="{{ seg.dash }}"
+          stroke-dashoffset="{{ seg.offset }}"
+        />
+        {% endfor %}
+      </svg>
+      <div class="donut-legend">
+        {% for seg in history_charts.donut_segments %}
+        <div class="donut-legend__row">
+          <span class="donut-swatch" style="background-color: {{ seg.color }};"></span>
+          <span>Grade {{ seg.grade }}</span>
+          <strong>{{ seg.count }} ({{ seg.pct }}%)</strong>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="history-chart-card">
+    <div class="radar-card__title">&gt; recent score trend</div>
+    {% if history_charts.trend_points|length >= 2 %}
+    <svg class="trend-svg" viewBox="0 0 420 120" role="img" aria-label="Chronological security score trend">
+      <line class="trend-grid" x1="20" y1="14" x2="400" y2="14" />
+      <line class="trend-grid" x1="20" y1="60" x2="400" y2="60" />
+      <line class="trend-grid" x1="20" y1="106" x2="400" y2="106" />
+      <polyline class="trend-line" pathLength="100" points="{{ history_charts.polyline_points }}" />
+      {% for pt in history_charts.trend_points %}
+      <circle class="trend-dot trend-dot--{{ pt.grade|lower }}" cx="{{ pt.x }}" cy="{{ pt.y }}" r="4.5">
+        <title>#{{ pt.id }} · {{ pt.score }}/100 (Grade {{ pt.grade }}) · {{ pt.target_url }}</title>
+      </circle>
+      {% endfor %}
+    </svg>
+    <p class="trend-caption">Showing last {{ history_charts.trend_points|length }} scans (oldest left &rarr; newest right).</p>
+    {% else %}
+    <p class="trend-empty">Run at least 2 scans to visualize chronological score drift here.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}

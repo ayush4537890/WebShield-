@@ -1,163 +1,279 @@
 {% extends "base.html" %}
 
-{% block title %}WebShield v2.0 — Security Audit Console{% endblock %}
+{% block title %}WebShield v2.0 — Non-Intrusive Security Audit Console{% endblock %}
 
 {% block content %}
-<section class="hero" aria-labelledby="hero-heading">
-  <p class="eyebrow">AUDIT CONSOLE // PHASE 02</p>
-  <h1 id="hero-heading" class="hero__heading">Automated Web Exposure &amp; Hygiene Auditor</h1>
-  <p class="hero__subtitle">
-    Inspect authorized HTTP/HTTPS targets across 7 non-intrusive OWASP Top 10:2025 checks with
-    live terminal streaming, Soft-404 filtering, SSRF protection, and exportable reports.
-  </p>
+<div class="hero-scan-section">
+  <section class="hero-centered" aria-labelledby="hero-heading">
+    <span class="hero__eyebrow">&gt; system/passive_audit // owasp 2025 console</span>
+    <h1 id="hero-heading" class="hero__heading">Audit Your Web App Security in 15 Seconds</h1>
+    <p class="hero__subtitle hero__subtitle--centered">
+      Strictly non-intrusive checks across <strong>7 OWASP Top 10:2025 categories</strong> &mdash;
+      TLS ciphers, security headers, cookie flags, CORS, leaked paths, banners, and form/SRI hygiene.
+    </p>
 
-  <div class="prompt-line" aria-hidden="true">
-    <span class="notice-bar__prefix">$</span>
-    <span class="prompt-line__cmd">webshield --audit --read-only --checks=7 --budget=20</span>
-    <span class="cursor-blink"></span>
-  </div>
+    <ul class="trust-pills trust-pills--centered" aria-label="Safety guarantees">
+      <li class="trust-pill">Read-Only Probes</li>
+      <li class="trust-pill">Zero Exploit Payloads</li>
+      <li class="trust-pill">Auto-Redacted Evidence</li>
+      <li class="trust-pill">SSRF &amp; 20-Req Guarded</li>
+    </ul>
+  </section>
 
-  <div class="terminal-card">
-    <div class="terminal-card__bar">
-      <span class="terminal-card__title"><span class="prompt-arrow">&gt;</span>console/target_audit</span>
-      <span class="pill-tag">[READ-ONLY GUARDED]</span>
-    </div>
-    <div class="terminal-card__body">
-      <form id="scan-form" class="scan-form" method="POST" action="{{ url_for('run_audit_scan') }}" data-serverless="{{ '1' if serverless_mode else '0' }}" novalidate>
-        <div>
-          <label class="field-label" for="target-url-input">target_url (http:// or https://)</label>
-          <div class="url-input-wrap">
-            <span class="url-input-wrap__prefix" aria-hidden="true">&gt;</span>
-            <input
-              id="target-url-input"
-              class="url-input"
-              type="url"
-              name="target_url"
-              value="{{ prefill_target or '' }}"
-              placeholder="https://example.com or http://127.0.0.1:5000/demo-weak"
-              required
-              autocomplete="url"
-            >
-          </div>
+  <section class="hero-box-centered" aria-labelledby="scan-form-heading">
+    <div class="terminal-card hero-scan-card">
+      <div class="terminal-card__bar">
+        <span id="scan-form-heading" class="terminal-card__title">
+          <span class="prompt-arrow">&gt;</span>scanner/target_input
+        </span>
+        <div class="summary-bar-tags">
+          <span id="protocol-status-pill" class="protocol-pill" hidden></span>
+          <span class="pill-tag">MAX 20 REQUESTS · 15S TIMEOUT</span>
         </div>
+      </div>
 
-        <label class="auth-check" for="authorized-checkbox">
-          <input id="authorized-checkbox" type="checkbox" name="authorized" value="on" required>
-          <span class="auth-check__label">
-            <strong>Mandatory Authorization Gate:</strong> I confirm that I own this target or hold explicit
-            permission to perform non-intrusive security configuration checks against it.
-          </span>
-        </label>
+      <div class="terminal-card__body">
+        <form
+          id="scan-form"
+          class="scan-form"
+          method="post"
+          action="{{ url_for('run_audit_scan') }}"
+          data-serverless="{{ '1' if serverless_mode else '0' }}"
+          novalidate
+        >
+          <div class="field-group">
+            <label class="field-label" for="target-url-input">&gt; target_url</label>
+            <div class="url-row">
+              <div id="url-input-wrap" class="url-input-wrap">
+                <span class="url-input-wrap__prefix" aria-hidden="true">&gt;_</span>
+                <input
+                  id="target-url-input"
+                  class="url-input"
+                  type="url"
+                  name="target_url"
+                  value="{{ prefill_target }}"
+                  placeholder="https://example.com"
+                  autocomplete="url"
+                  spellcheck="false"
+                  required
+                >
+              </div>
+              <button id="run-audit-btn" class="btn btn--primary" type="submit">
+                run security audit
+              </button>
+            </div>
+            <p class="field-hint">
+              Public HTTP/HTTPS URLs only (private &amp; metadata IPs are SSRF-blocked).
+              {% if serverless_mode %}
+              <strong>Cloud note:</strong> scanning localhost requires a tunnel or local run.
+              {% endif %}
+            </p>
+          </div>
 
-        <div id="form-feedback" class="form-feedback" role="alert" aria-live="polite"></div>
+          <label class="auth-check" for="authorized-checkbox">
+            <input id="authorized-checkbox" type="checkbox" name="authorized" value="yes">
+            <span class="auth-check__label">
+              I own this application or have explicit permission from the owner to run a non-intrusive passive audit.
+            </span>
+          </label>
 
-        <div class="action-row">
-          <button id="run-audit-btn" class="btn btn--primary" type="submit">
-            run security audit
+          <div id="form-feedback" class="form-feedback" role="alert" aria-live="polite"></div>
+        </form>
+
+        <div id="demo-actions" class="demo-row" aria-label="Built-in offline demo targets">
+          <span class="demo-row__label">&gt; offline_demos:</span>
+          <button class="btn btn--danger" type="button" data-demo-path="/demo-weak">
+            demo_weak (grade F)
           </button>
+          <button class="btn btn--secondary" type="button" data-demo-path="/demo-secure">
+            demo_secure (grade A)
+          </button>
+          <a class="btn btn--secondary" href="{{ url_for('learn_concepts') }}">
+            learn 7 checks
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="showcase-banner" aria-label="Visual overview and built-in offline benchmark">
+    <div class="terminal-card showcase-banner__card">
+      <div id="hero-visual-frame" class="visual-frame visual-frame--compact">
+        <div class="scan-laser-line" aria-hidden="true"></div>
+        <div id="hero-reticle" class="hero-reticle" aria-hidden="true" hidden>
+          <svg class="reticle-ring" viewBox="0 0 120 120" width="96" height="96">
+            <circle class="reticle-ring__outer" cx="60" cy="60" r="50"/>
+            <circle class="reticle-ring__inner" cx="60" cy="60" r="34"/>
+            <line x1="60" y1="4" x2="60" y2="20"/>
+            <line x1="60" y1="100" x2="60" y2="116"/>
+            <line x1="4" y1="60" x2="20" y2="60"/>
+            <line x1="100" y1="60" x2="116" y2="60"/>
+          </svg>
+          <span id="hero-reticle-host" class="hero-reticle__label">LOCKING TARGET</span>
+        </div>
+        <img
+          class="visual-frame__img"
+          src="{{ url_for('static', filename='img/hero-audit-shield.jpg') }}"
+          width="960"
+          height="720"
+          alt="WebShield glass security shield passively inspecting HTTPS encryption, HTTP headers, session cookies, and forms"
+        >
+      </div>
+
+      <div class="showcase-banner__content">
+        <div class="benchmark-panel">
+          <div class="benchmark-card__eyebrow">&gt; built-in offline benchmark</div>
+          <div class="benchmark-card__row">
+            <span class="pill-tag pill-tag--fail">/demo-weak · 0/100 (F)</span>
+            <span class="benchmark-card__arrow" aria-hidden="true">&rarr;</span>
+            <span class="pill-tag pill-tag--pass">/demo-secure · 95/100 (A)</span>
+          </div>
+          <p class="benchmark-card__note">
+            Run both offline targets and compare them side by side in <strong>History</strong> to see the 7-Axis Radar and header matrix change in real time.
+          </p>
         </div>
 
-        <div id="demo-actions" class="demo-divider">
-          <span class="demo-divider__label">&gt; offline built-in verification targets:</span>
-          <div class="demo-buttons">
-            <button
-              class="btn btn--secondary btn--demo-weak"
-              type="button"
-              data-demo-path="/demo-weak"
-            >
-              test /demo-weak [F]
-            </button>
-            <button
-              class="btn btn--secondary btn--demo-secure"
-              type="button"
-              data-demo-path="/demo-secure"
-            >
-              test /demo-secure [A]
-            </button>
+        <div class="showcase-steps" aria-label="3-step audit workflow">
+          <div class="quickstart-step">
+            <span class="quickstart-step__num">01</span>
+            <div>
+              <strong>Paste URL &amp; Authorize</strong>
+              <span>Audit any public site or click an offline demo above.</span>
+            </div>
+          </div>
+          <div class="quickstart-step">
+            <span class="quickstart-step__num">02</span>
+            <div>
+              <strong>Watch Safe Live Probes</strong>
+              <span>SSRF guard, 20-request cap &amp; 7 checks stream live.</span>
+            </div>
+          </div>
+          <div class="quickstart-step">
+            <span class="quickstart-step__num">03</span>
+            <div>
+              <strong>Inspect Charts &amp; Fix</strong>
+              <span>Radar, matrices, What-If simulator, AI prompt &amp; PDF.</span>
+            </div>
           </div>
         </div>
-      </form>
+      </div>
     </div>
+  </section>
+</div>
+
+<section id="live-console" class="terminal-card live-console" aria-live="polite" hidden>
+  <div class="terminal-card__bar">
+    <span class="terminal-card__title">
+      <span class="prompt-arrow">&gt;</span>scanner/live_stream
+    </span>
+    <span id="live-status-tag" class="pill-tag pill-tag--warn">[RUNNING]</span>
   </div>
-
-  <div id="live-console" class="terminal-card live-console" hidden>
-    <div class="terminal-card__bar">
-      <span class="terminal-card__title"><span class="prompt-arrow">&gt;</span>scan/live_console</span>
-      <span id="live-status-tag" class="pill-tag pill-tag--warn">[RUNNING]</span>
+  <div class="terminal-card__body">
+    <div class="live-header-row">
+      <span id="live-target-display" class="live-target">&gt; target: -</span>
+      <span id="live-counter" class="live-counter">0/7 checks · 0% · requests 0/20 · 00:00.0</span>
     </div>
-    <div class="terminal-card__body">
-      <div id="live-target-display" class="live-console__target">&gt; target:</div>
 
-      <ul class="segments-grid" aria-label="Module audit progress">
-        <li class="segment-item" data-segment="01_tls_ssl">
-          <span class="segment-item__state">[..]</span>
-          <span>01 tls</span>
-        </li>
-        <li class="segment-item" data-segment="02_http_headers">
-          <span class="segment-item__state">[..]</span>
-          <span>02 headers</span>
-        </li>
-        <li class="segment-item" data-segment="03_cookie_security">
-          <span class="segment-item__state">[..]</span>
-          <span>03 cookies</span>
-        </li>
-        <li class="segment-item" data-segment="04_cors_methods">
-          <span class="segment-item__state">[..]</span>
-          <span>04 cors</span>
-        </li>
-        <li class="segment-item" data-segment="05_exposed_paths">
-          <span class="segment-item__state">[..]</span>
-          <span>05 paths</span>
-        </li>
-        <li class="segment-item" data-segment="06_version_disclosure">
-          <span class="segment-item__state">[..]</span>
-          <span>06 banners</span>
-        </li>
-        <li class="segment-item" data-segment="07_forms_hygiene">
-          <span class="segment-item__state">[..]</span>
-          <span>07 forms</span>
-        </li>
-      </ul>
-
-      <div class="live-counter-row">
-        <span id="live-counter">0/7 checks &middot; 0% &middot; requests 0/20 &middot; 00:00.0</span>
+    <div class="live-budget-wrap" aria-label="Request budget monitor">
+      <div class="live-budget-head">
+        <span>&gt; request_budget_cap</span>
+        <span id="live-budget-label">0 / 20 requests</span>
       </div>
-
-      <div class="live-log-wrap">
-        <div id="live-log-pane" class="live-log" role="log" tabindex="0" aria-live="off"></div>
-        <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden>[jump to latest]</button>
+      <div class="live-budget-track">
+        <div id="live-budget-fill" class="live-budget-fill" style="width: 0%;"></div>
       </div>
+    </div>
 
-      <div id="live-announcer" class="sr-only" aria-live="polite"></div>
-
-      <div id="live-status-banner" class="live-status-banner" hidden>
-        <span id="live-status-banner-text"></span>
-        <span id="live-status-banner-action"></span>
+    <div id="live-pipeline" class="live-pipeline" aria-label="Live audit pipeline progression">
+      <div class="pipeline-node pipeline-node--done" data-pipeline-guard="1">
+        <span class="pipeline-node__dot" aria-hidden="true"></span>
+        <span>SSRF Guard</span>
       </div>
+      {% for mod in modules %}
+      <div class="pipeline-node" data-pipeline="{{ mod.module_id }}">
+        <span class="pipeline-node__dot" aria-hidden="true"></span>
+        <span>{{ mod.module_id[:2] }} {{ mod.module_name.replace(',', '').split(' ')[0] }}</span>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div id="live-announcer" class="sr-only" aria-live="polite"></div>
+
+    <div class="segment-grid" aria-label="Audit module progress">
+      {% for mod in modules %}
+      <div class="segment-item" data-segment="{{ mod.module_id }}">
+        <span class="segment-item__state">[..]</span>
+        <span class="segment-item__name">{{ mod.module_id[:2] }} {{ mod.module_name }}</span>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="live-log-wrap">
+      <div id="live-log-pane" class="live-log-pane" tabindex="0" aria-label="Live audit stream log"></div>
+      <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden>
+        &darr; jump to latest
+      </button>
+    </div>
+
+    <div id="live-status-banner" class="live-status-banner" hidden>
+      <span id="live-status-banner-text"></span>
+      <a id="live-status-banner-action" class="btn btn--primary btn--sm" href="#" hidden>view full report</a>
     </div>
   </div>
 </section>
 
-<section aria-labelledby="checks-overview-heading">
-  <div class="section-header">
-    <h2 id="checks-overview-heading" class="section-title">&gt; pipeline/7_audit_modules</h2>
-    <span class="section-sub">max 20 requests/scan &middot; 0.12s probe delay</span>
+<!-- showcase steps moved into showcase-banner above -->
+
+<section class="bento-section" aria-labelledby="bento-heading">
+  <div class="bento-section__head">
+    <h2 id="bento-heading" class="section-heading">&gt; what_webshield_checks // 7 passive modules</h2>
+    <a class="mini-btn" href="{{ url_for('learn_concepts') }}">[plain-English guide &rarr;]</a>
   </div>
 
-  <div class="overview-grid">
+  <div class="bento-grid">
+    <div class="bento-card bento-card--highlight">
+      <span class="pill-tag pill-tag--pass">INTERACTIVE DASHBOARD</span>
+      <h3>7-Axis Radar + Traffic-Light Matrices</h3>
+      <p>
+        Switch between <strong>Non-Technical View</strong> and <strong>Technical View</strong>, test fixes in the
+        <strong>What-If Simulator</strong>, or copy a 1-click AI fix prompt.
+      </p>
+      <div class="bento-card__footer">
+        <a class="mini-btn" href="{{ url_for('learn_concepts') }}">[explore /learn]</a>
+      </div>
+    </div>
+
+    <div class="bento-card">
+      <span class="pill-tag">BEFORE / AFTER</span>
+      <h3>Overlaid Radar Score Diff</h3>
+      <p>
+        Compare two scans side by side in History to see baseline vs. fixed polygons expand and verify every point gained.
+      </p>
+      <div class="bento-card__footer">
+        <a class="mini-btn" href="{{ url_for('scan_history') }}">[open history compare]</a>
+      </div>
+    </div>
+
+    <div class="bento-card">
+      <span class="pill-tag">VERIFIED EXPORTS</span>
+      <h3>Vector Charted HTML, PDF &amp; JSON</h3>
+      <p>
+        Copy Nginx, Apache, Express, or Flask fixes with terminal <code>curl</code> checks, plus print-ready Viva summaries.
+      </p>
+    </div>
+
     {% for mod in modules %}
-    <article class="terminal-card">
-      <div class="terminal-card__bar">
-        <span class="terminal-card__title"><span class="prompt-arrow">&gt;</span>audit/{{ mod.module_id }}</span>
-        <span class="pill-tag">{{ mod.owasp_category.split(' - ')[0] }}</span>
+    <article class="bento-card bento-card--module">
+      <div class="bento-card__top">
+        <span class="pill-tag">CHECK {{ mod.module_id[:2] }}</span>
+        <span class="bento-owasp">{{ mod.owasp_category.split(' ')[0] }}</span>
       </div>
-      <div class="terminal-card__body">
-        <strong>{{ mod.module_name }}</strong>
-        <ul class="check-list">
-          <li>{{ mod.description }}</li>
-          <li>Mapped to {{ mod.owasp_category }}</li>
-        </ul>
-      </div>
+      <h3>
+        <a class="bento-module-link" href="{{ url_for('learn_concepts') }}#{{ mod.module_id }}">
+          {{ mod.module_name }}
+        </a>
+      </h3>
+      <p>{{ mod.description }}</p>
     </article>
     {% endfor %}
   </div>

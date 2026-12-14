@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from bs4 import BeautifulSoup
+
 from scanner import build_result, get_module_knowledge
 from scanner.events import LogCallback, emit_log
 from scanner.issue_keys import normalize_issue_keys
@@ -14,6 +16,51 @@ MODULE_ID = '06_version_disclosure'
 
 VERSION_PATTERN = re.compile(r'(?:/\s*\d+(?:\.\d+)*|\b\d+\.\d+(?:\.\d+)*\b)')
 FRAMEWORK_SERVER_TOKENS = ('werkzeug', 'apache', 'nginx', 'iis', 'gunicorn', 'uvicorn', 'openresty', 'lighttpd', 'python', 'php', 'jetty', 'tomcat', 'express')
+
+CURATED_VERSION_ADVISORIES: tuple[tuple[re.Pattern[str], str, str], ...] = (
+    (
+        re.compile(r'\bApache/2\.4\.49\b', re.IGNORECASE),
+        'Apache HTTP Server 2.4.49',
+        'CVE-2021-41773 (Critical Path Traversal / RCE in 2.4.49)',
+    ),
+    (
+        re.compile(r'\bApache/2\.4\.50\b', re.IGNORECASE),
+        'Apache HTTP Server 2.4.50',
+        'CVE-2021-42013 (Path Traversal bypass / RCE in 2.4.50)',
+    ),
+    (
+        re.compile(r'\bPHP/[57]\.\d+(?:\.\d+)*\b', re.IGNORECASE),
+        'PHP 5.x / 7.x',
+        'End-of-Life PHP branch no longer receiving security patches',
+    ),
+    (
+        re.compile(r'\bnginx/1\.(?:0?\d|1\d)\.\d+\b', re.IGNORECASE),
+        'Legacy Nginx 1.x',
+        'Legacy Nginx release; verify DNS resolver/HTTP CVEs (e.g., CVE-2021-23017)',
+    ),
+    (
+        re.compile(r'\bWerkzeug/(?:0\.|1\.|2\.[0-2]\.)\d*', re.IGNORECASE),
+        'Older Werkzeug',
+        'Review CVE-2023-25577 / CVE-2024-34069 and disable interactive debugger in production',
+    ),
+)
+
+
+def _match_version_advisories(banner_values: list[str]) -> list[dict[str, str]]:
+    """Match exposed banner values against a curated advisory list for known risky versions."""
+    combined = ' '.join(v for v in banner_values if v)
+    advisories: list[dict[str, str]] = []
+    for pattern, product, detail in CURATED_VERSION_ADVISORIES:
+        match = pattern.search(combined)
+        if match:
+            advisories.append(
+                {
+                    'matched_token': match.group(0),
+                    'product': product,
+                    'advisory': detail,
+                }
+            )
+    return advisories
 
 
 def _has_explicit_version(value: str) -> bool:
@@ -79,6 +126,27 @@ def run_audit(
         issue_keys.append('banner_framework')
         findings.append(f'X-Generator header exposes platform banner: "{x_generator}".')
 
+    meta_generator = ''
+    raw_html = str(getattr(initial_response, 'text', '') or '')
+    if '<meta' in raw_html.lower():
+        soup = BeautifulSoup(raw_html, 'html.parser')
+        for meta in soup.find_all('meta'):
+            if str(meta.get('name') or '').strip().lower() == 'generator':
+                meta_generator = str(meta.get('content') or '').strip()
+                break
+    if meta_generator:
+        disclosed.append('Meta-Generator')
+        issue_keys.append('banner_framework')
+        findings.append(f'HTML <meta name="generator"> discloses platform/version: "{meta_generator}".')
+
+    cve_advisories = _match_version_advisories(
+        [server_val, x_powered_by, x_aspnet, x_generator, meta_generator]
+    )
+    for adv in cve_advisories:
+        findings.append(
+            f"Known security advisory for {adv['matched_token']} ({adv['product']}): {adv['advisory']}."
+        )
+
     if server_leaks_version and x_powered_leaked:
         status = 'WARN'
         severity = 'Medium'
@@ -120,6 +188,7 @@ def run_audit(
             },
             'disclosed_headers': disclosed,
             'server_leaks_version': server_leaks_version,
+            'cve_advisories': cve_advisories,
             'issue_keys': normalize_issue_keys(MODULE_ID, issue_keys),
         },
     )

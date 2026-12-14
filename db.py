@@ -292,11 +292,7 @@ def list_scans(
     params: list[Any] = []
 
     if clean_q:
-        escaped_q = (
-            clean_q.replace('\\', '\\\\')
-            .replace('%', '\\%')
-            .replace('_', '\\_')
-        )
+        escaped_q = _escape_like(clean_q)
         clauses.append("target_url LIKE ? ESCAPE '\\'")
         params.append(f'%{escaped_q}%')
 
@@ -372,3 +368,115 @@ def delete_scan(scan_id: int, db_path: str | None = None) -> bool:
     with get_connection(db_path) as conn:
         cursor = conn.execute('DELETE FROM scans WHERE id = ?', (int(scan_id),))
         return cursor.rowcount > 0
+
+
+def get_previous_scan(
+    scan_id: int,
+    target_url: str,
+    db_path: str | None = None,
+) -> dict[str, Any] | None:
+    """Return the most recent earlier scan matching target_url with id < scan_id, else None."""
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id, target_url, score, grade, summary_counts_json, created_at,
+                   duration_ms, requests_used, app_version
+            FROM scans
+            WHERE target_url = ? AND id < ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (target_url, int(scan_id)),
+        ).fetchone()
+    if row is None:
+        return None
+    return _deserialize_scan(row)
+
+
+def _escape_like(raw_query: str) -> str:
+    """Escape SQLite LIKE special wildcards backslash, percent, and underscore."""
+    return raw_query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+
+
+def get_trend_series(
+    limit: int = 12,
+    target_filter: str = '',
+    db_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return up to `limit` most recent scans in chronological order (oldest -> newest) for SVG sparklines."""
+    safe_limit = max(1, min(50, int(limit)))
+    where_sql = ''
+    params: list[Any] = []
+    cleaned = (target_filter or '').strip()
+    if cleaned:
+        escaped = _escape_like(cleaned)
+        where_sql = "WHERE target_url LIKE ? ESCAPE '\\'"
+        params.append(f'%{escaped}%')
+
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, target_url, score, grade, created_at
+            FROM scans
+            {where_sql}
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            [*params, safe_limit],
+        ).fetchall()
+
+    ordered = list(reversed(rows))
+    return [
+        {
+            'id': int(r['id']),
+            'target_url': str(r['target_url']),
+            'score': int(r['score']),
+            'grade': str(r['grade']),
+            'created_at': str(r['created_at']),
+        }
+        for r in ordered
+    ]
+
+
+def get_target_compare_pairs(db_path: str | None = None) -> list[dict[str, Any]]:
+    """Return unique target_url groups with >= 2 scans for 1-click First vs Latest comparison."""
+    with get_connection(db_path) as conn:
+        groups = conn.execute(
+            """
+            SELECT target_url,
+                   MIN(id) AS first_id,
+                   MAX(id) AS latest_id,
+                   COUNT(*) AS scan_count
+            FROM scans
+            GROUP BY target_url
+            HAVING COUNT(*) >= 2
+            ORDER BY MAX(id) DESC
+            LIMIT 6
+            """
+        ).fetchall()
+
+        pairs: list[dict[str, Any]] = []
+        for g in groups:
+            first_row = conn.execute(
+                'SELECT id, score, grade FROM scans WHERE id = ?',
+                (int(g['first_id']),),
+            ).fetchone()
+            latest_row = conn.execute(
+                'SELECT id, score, grade FROM scans WHERE id = ?',
+                (int(g['latest_id']),),
+            ).fetchone()
+            if first_row and latest_row:
+                pairs.append(
+                    {
+                        'target_url': str(g['target_url']),
+                        'first_id': int(first_row['id']),
+                        'latest_id': int(latest_row['id']),
+                        'first_score': int(first_row['score']),
+                        'latest_score': int(latest_row['score']),
+                        'first_grade': str(first_row['grade']),
+                        'latest_grade': str(latest_row['grade']),
+                        'delta': int(latest_row['score']) - int(first_row['score']),
+                        'scan_count': int(g['scan_count']),
+                    }
+                )
+    return pairs

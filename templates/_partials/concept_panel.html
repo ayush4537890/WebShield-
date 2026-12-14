@@ -1,10 +1,10 @@
-{% macro concept_panel(module_id, concept, open_by_default=false) %}
+{% macro concept_panel(module_id, concept, open_by_default=false, interactive_lab=false, lab_cfg=none, panel_id_prefix='') %}
 {% if concept %}
-<details id="{{ module_id }}" class="concept-panel"{% if open_by_default %} open{% endif %}>
+<details id="{{ panel_id_prefix }}{{ module_id }}" class="concept-panel"{% if open_by_default %} open{% endif %}>
   <summary class="concept-panel__summary">
     <span class="concept-panel__top">
       <span class="concept-panel__left">
-        <span class="prompt-arrow">&gt;</span>{{ concept.plain_title or concept.title }}
+        <span class="prompt-arrow">&gt;</span> {{ concept.plain_title or concept.title }}
         <span class="concept-panel__modcode">[{{ module_id }}]</span>
       </span>
       <span class="concept-panel__hint concept-panel__hint--open">[expand]</span>
@@ -36,7 +36,14 @@
       {% if concept.bad_vs_safe %}
       <div class="concept-block">
         <h4 class="concept-block__heading">unsafe vs. safe example</h4>
-        <div class="bad-safe-grid">
+        {% if interactive_lab and lab_cfg %}
+        {% from "_partials/learn_labs.html" import render_learn_labs %}
+        {{ render_learn_labs(module_id, lab_cfg) }}
+        {% else %}
+        {% from "_partials/svg_diagrams.html" import module_flow_svg %}
+        {{ module_flow_svg(module_id) }}
+        {% endif %}
+      <div class="bad-safe-grid">
           <div class="bad-safe-card bad-safe-card--bad">
             <span class="bad-safe-card__badge">UNSAFE</span>
             <p>{{ concept.bad_vs_safe.bad }}</p>

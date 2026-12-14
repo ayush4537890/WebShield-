@@ -13,31 +13,126 @@
       <span class="pill-tag">[7 CHECKS · BEGINNER READY]</span>
     </div>
     <div class="terminal-card__body">
-      <p class="learn-intro">
-        New to web security or built your site with AI? Start with the plain-English summary, real-life risks,
-        and <strong>Unsafe vs. Safe</strong> examples below. Expand <strong>Technical &amp; OWASP Details</strong>
-        only when you want developer commands and standards.
-      </p>
+      <div class="learn-hero-split">
+        <div class="learn-hero-split__text">
+          <p class="learn-intro">
+            New to web security or built your site with AI? Start with the plain-English summary, real-life risks,
+            and visual <strong>Unsafe vs. Safe</strong> diagrams below. Expand <strong>Technical &amp; OWASP Details</strong>
+            when you want developer commands and standards.
+          </p>
 
-      <div id="learn-mode-controls" class="learn-controls" hidden>
-        <div class="controls-group">
-          <span class="controls-label">&gt; reading level:</span>
-          <button id="learn-mode-simple" class="ctrl-pill is-active" type="button" data-learn-mode="simple">
-            Simple Overview
-          </button>
-          <button id="learn-mode-tech" class="ctrl-pill" type="button" data-learn-mode="technical">
-            Full Technical Guide
-          </button>
+          <div id="learn-mode-controls" class="learn-controls" hidden>
+            <div class="controls-group">
+              <span class="controls-label">&gt; reading level:</span>
+              <button id="learn-mode-simple" class="ctrl-pill is-active" type="button" data-learn-mode="simple">
+                Simple Overview
+              </button>
+              <button id="learn-mode-tech" class="ctrl-pill" type="button" data-learn-mode="technical">
+                Full Technical Guide
+              </button>
+            </div>
+            <div class="controls-group">
+              <button id="learn-show-all-btn" class="mini-btn is-active" type="button">[show all 7]</button>
+              <button id="learn-expand-all" class="mini-btn" type="button">[expand all]</button>
+              <button id="learn-collapse-all" class="mini-btn" type="button">[collapse all]</button>
+            </div>
+          </div>
+
+          <div class="learn-filter-bar">
+            <div class="learn-search-wrap">
+              <label class="sr-only" for="learn-search-input">Filter security topics</label>
+              <div class="url-input-wrap">
+                <span class="url-input-wrap__prefix" aria-hidden="true">&gt;_</span>
+                <input
+                  id="learn-search-input"
+                  class="url-input learn-search-input"
+                  type="search"
+                  placeholder="Filter topics (e.g. TLS, HSTS, CORS, cookie, backup, SRI, password)..."
+                  autocomplete="off"
+                >
+              </div>
+            </div>
+            <nav class="learn-jump-pills" aria-label="Jump to security check">
+              {% for mod in modules %}
+              <a class="ctrl-pill" href="#{{ mod.module_id }}">{{ mod.module_id[:2] }} {{ mod.title.replace(',', '').split(' ')[0] }}</a>
+              {% endfor %}
+              <a class="ctrl-pill" href="#glossary-heading">Glossary</a>
+            </nav>
+          </div>
         </div>
-        <div class="controls-group">
-          <button id="learn-expand-all" class="mini-btn" type="button">[expand all 7]</button>
-          <button id="learn-collapse-all" class="mini-btn" type="button">[collapse all]</button>
-        </div>
+
+        <figure class="learn-arch-figure">
+          <div class="visual-frame">
+            <img
+              class="visual-frame__img"
+              src="{{ url_for('static', filename='img/architecture-safety.jpg') }}"
+              width="1200"
+              height="675"
+              alt="WebShield safe architecture: SSRF validator firewall, 20-request rate cap, 7 passive inspection lenses, and sealed auto-redacted report vault"
+            >
+          </div>
+          <figcaption class="learn-arch-caption">
+            How WebShield scans safely: SSRF Guard &rarr; 20-Req Cap &rarr; 7 Passive Probes &rarr; Auto-Redacted Vault
+          </figcaption>
+        </figure>
       </div>
 
-      {% for mod in modules %}
-      {{ concept_panel(mod.module_id, mod, open_by_default=true) }}
-      {% endfor %}
+      <p id="learn-search-empty" class="learn-search-empty" hidden>
+        No security modules matched your filter. Clear the search box to see all 7 checks.
+      </p>
+
+      <div class="learn-workspace">
+        <aside class="learn-topic-rail" aria-label="Focus a single security topic">
+          <div class="severity-rail__title">&gt; focus_topic</div>
+          <div id="learn-progress-wrap" class="learn-progress-wrap" hidden>
+            <div class="learn-progress-meta">
+              <span id="learn-progress-label">0 / {{ modules|length }} reviewed</span>
+            </div>
+            <div class="learn-progress-track">
+              <div id="learn-progress-fill" class="learn-progress-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="learn-topic-rail__list" role="tablist" aria-label="Security checks">
+            {% for mod in modules %}
+            <button
+              type="button"
+              class="learn-topic-btn"
+              data-topic-focus="{{ mod.module_id }}"
+            >
+              <span>{{ mod.module_id[:2] }}</span>
+              <span class="learn-topic-btn__text">{{ mod.title }}</span>
+              <span class="learn-topic-check" data-topic-done="{{ mod.module_id }}" aria-label="Reviewed" hidden>&#10003;</span>
+            </button>
+            {% endfor %}
+            <a class="learn-topic-btn learn-topic-btn--glossary" href="#glossary-heading">
+              <span>A-Z</span>
+              <span class="learn-topic-btn__text">Security Glossary</span>
+            </a>
+          </div>
+        </aside>
+
+        <div class="learn-stage">
+          {% for mod in modules %}
+          <div id="{{ mod.module_id }}" class="learn-module-anchor">
+            {{ concept_panel(mod.module_id, mod, open_by_default=true, interactive_lab=true, lab_cfg=labs.get(mod.module_id), panel_id_prefix='panel-') }}
+            <div class="learn-stage-nav">
+              {% if not loop.first %}
+              {% set prev_mod = modules[loop.index0 - 1] %}
+              <button type="button" class="mini-btn" data-topic-nav="{{ prev_mod.module_id }}">&larr; {{ prev_mod.module_id[:2] }} Prev</button>
+              {% else %}
+              <span></span>
+              {% endif %}
+              {% if not loop.last %}
+              {% set next_mod = modules[loop.index0 + 1] %}
+              <button type="button" class="mini-btn" data-topic-nav="{{ next_mod.module_id }}">Next {{ next_mod.module_id[:2] }} &rarr;</button>
+              {% else %}
+              <a class="mini-btn" href="#glossary-heading">Glossary A-Z &darr;</a>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
     </div>
   </div>
 </section>

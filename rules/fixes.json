@@ -278,6 +278,17 @@
       },
       "verify": "Test /admin unauthenticated and confirm it returns 401/403 or redirects to a login screen rather than returning HTTP 200."
     },
+    "paths_debug_leak": {
+      "title": "Disable Debug Mode and Stack Trace Leaks (OWASP A10:2025)",
+      "explain": "Error responses exposed raw stack traces, debugger info, or SQL errors. Turn off debug mode in production and return generic custom error pages.",
+      "snippets": {
+        "nginx": "proxy_intercept_errors on;\nerror_page 404 /errors/404.html;\nerror_page 500 502 503 504 /errors/50x.html;",
+        "apache": "ErrorDocument 404 /errors/404.html\nErrorDocument 500 /errors/500.html\n# In PHP production ini:\ndisplay_errors = Off",
+        "express": "app.set('env', 'production');\napp.use((err, req, res, next) => {\n  console.error(err);\n  res.status(500).render('error', { message: 'Unexpected server error.' });\n});",
+        "flask": "app.config['DEBUG'] = False\n@app.errorhandler(500)\ndef internal_error(err):\n    return render_template('error.html', message='Unexpected server error.'), 500"
+      },
+      "verify": "Trigger a non-existent path and server error page and confirm zero tracebacks, SQL errors, or file paths appear."
+    },
     "missing_security_txt": {
       "title": "Publish /.well-known/security.txt (RFC 9116)",
       "explain": "Publishing a security.txt file gives external security researchers a clear, verified contact address and policy for reporting issues.",
@@ -332,6 +343,17 @@
         "flask": "from markupsafe import escape\nfrom flask import render_template, request\n# Jinja2 templates autoescape {{ value }} by default; never mark untrusted input |safe.\nsafe_q = escape(request.args.get('q', ''))"
       },
       "verify": "Re-scan with WebShield and confirm Module 07 reports the benign canary as safely HTML-encoded."
+    },
+    "forms_supply_chain_sri": {
+      "title": "Harden Third-Party Scripts (SRI) & Password Form Transport",
+      "explain": "External CDN scripts without Subresource Integrity (integrity=), outdated JS libraries, mixed-content http:// scripts, or password inputs on HTTP expose users to tampering.",
+      "snippets": {
+        "nginx": "add_header Content-Security-Policy \"default-src 'self'; script-src 'self' https://cdn.example.com\" always;",
+        "apache": "Header always set Content-Security-Policy \"default-src 'self'; script-src 'self' https://cdn.example.com\"",
+        "express": "// Pin current library versions and include integrity + crossorigin on external CDN scripts:\n// <script src=\"https://cdn.example.com/lib.min.js\" integrity=\"sha384-...\" crossorigin=\"anonymous\"></script>\n// Serve login/password forms exclusively over HTTPS.",
+        "flask": "# Add integrity=\"sha384-...\" and crossorigin=\"anonymous\" on third-party CDN <script> tags,\n# remove mixed-content http:// script URLs, update old JS libraries, and serve login forms over HTTPS."
+      },
+      "verify": "Inspect View Source to confirm external scripts include integrity hashes, no http:// scripts load on HTTPS, and password forms submit over HTTPS."
     }
   }
 }

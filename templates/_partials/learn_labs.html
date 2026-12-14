@@ -1,0 +1,100 @@
+{# WebShield v2.0 — Interactive /learn Labs: Playable Scrubber, Drag Wipe Slider & HTTP Header Playground #}
+{% from "_partials/svg_diagrams.html" import module_flow_svg %}
+
+{% macro render_learn_labs(module_id, lab_cfg) -%}
+{% if lab_cfg %}
+<div class="learn-labs-stack">
+  {# 1. Brilliant.org-Style 3-Step Playable Packet Scrubber #}
+  <div class="lab-box" data-scrubber="{{ module_id }}">
+    <div class="lab-box__head">
+      <span class="lab-box__title">&gt; interactive_walkthrough // click steps or press play</span>
+      <div class="scrubber-controls">
+        {% for st in lab_cfg.steps %}
+        <button
+          type="button"
+          class="ctrl-pill {% if st.num == 1 %}is-active{% endif %}"
+          data-scrub-step="{{ st.num }}"
+          data-scrub-caption="{{ st.caption }}"
+        >
+          {{ st.label }}
+        </button>
+        {% endfor %}
+        <button type="button" class="mini-btn" data-scrub-play="1">&#9654; Play</button>
+      </div>
+    </div>
+
+    {{ module_flow_svg(module_id, interactive=true) }}
+
+    <p class="scrubber-caption" data-scrub-output>{{ lab_cfg.steps[0].caption }}</p>
+  </div>
+
+  {# 2. State-Change Before/After Drag Wipe Slider #}
+  <div class="lab-box" data-wipe-lab="{{ module_id }}">
+    <div class="lab-box__head">
+      <span class="lab-box__title">&gt; before_after_wipe // drag slider to morph unsafe into hardened</span>
+      <span class="pill-tag" data-wipe-pct>50% split</span>
+    </div>
+
+    <div class="wipe-stage" style="--wipe: 50%;">
+      <div class="wipe-pane wipe-pane--safe">
+        <span class="wipe-pane__badge wipe-pane__badge--safe">{{ lab_cfg.wipe.safe_badge }}</span>
+        <code class="wipe-pane__code">{{ lab_cfg.wipe.safe_line }}</code>
+        <p class="wipe-pane__outcome">{{ lab_cfg.wipe.safe_outcome }}</p>
+      </div>
+
+      <div class="wipe-pane wipe-pane--bad">
+        <span class="wipe-pane__badge wipe-pane__badge--bad">{{ lab_cfg.wipe.bad_badge }}</span>
+        <code class="wipe-pane__code">{{ lab_cfg.wipe.bad_line }}</code>
+        <p class="wipe-pane__outcome">{{ lab_cfg.wipe.bad_outcome }}</p>
+      </div>
+
+      <div class="wipe-divider" aria-hidden="true">
+        <span class="wipe-handle">&harr;</span>
+      </div>
+
+      <input
+        type="range"
+        class="wipe-range"
+        data-wipe-slider="1"
+        min="0"
+        max="100"
+        value="50"
+        aria-label="Slide left or right to compare unsafe versus hardened configuration for {{ module_id }}"
+      >
+    </div>
+  </div>
+
+  {# 3. Stripe Docs-Style Live Toggle -> HTTP Response Playground #}
+  {% set max_pg_pts = lab_cfg.playground.checks|sum(attribute='pts') %}
+  <div class="lab-box" data-playground="{{ module_id }}" data-pg-max="{{ max_pg_pts }}">
+    <div class="lab-box__head">
+      <span class="lab-box__title">&gt; try_it_live // flip defense switches to update HTTP response</span>
+      <span class="pill-tag pill-tag--fail" data-pg-badge>[FAIL -{{ max_pg_pts }} pts]</span>
+    </div>
+
+    <div class="pg-grid">
+      <div class="pg-toggles">
+        {% for chk in lab_cfg.playground.checks %}
+        <label class="pg-switch">
+          <input
+            type="checkbox"
+            data-pg-check="1"
+            data-pg-line="{{ chk.line }}"
+            data-pg-pts="{{ chk.pts }}"
+          >
+          <span>{{ chk.label }} <em class="pg-pts">(+{{ chk.pts }})</em></span>
+        </label>
+        {% endfor %}
+      </div>
+
+      <div class="pg-preview">
+        <div class="pg-preview__head">{{ lab_cfg.playground.response_head }}</div>
+        <div class="pg-preview__body" data-pg-output>
+          <span class="pg-muted"># Toggle switches on the left to harden this response.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}

@@ -231,9 +231,11 @@ WebShield audits any web app regardless of backend technology. Each fix pack off
 | `POST /scan/start` | Starts background SSE job (`200` JSON `{ok, job_id, stream_url}`, `400` invalid, `403` cross-origin, `429` concurrency limit with `Retry-After: 5`). |
 | `GET /scan/stream/<job_id>` | SSE `text/event-stream` with `retry: 2000`, `15s` heartbeats, `Last-Event-ID` replay, closes on terminal event. |
 | `GET /results/<int:scan_id>` | Redesigned Audit Results Dashboard (`build_results_view`). |
-| `GET /history` | Searchable, grade-filtered, paginated scan history with stats strip and `?msg=deleted\|not_found` banners. |
+| `GET /history` | Searchable, grade-filtered, paginated scan history with stats strip, compare checkboxes, and modal delete confirmation. |
+| `GET /history/compare?a=<id>&b=<id>` | Side-by-side Before/After score diff comparing two saved scans across all 7 audit modules. |
 | `POST /history/<int:scan_id>/delete` | Same-origin protected cascading delete → `303` redirect to `/history`. |
-| `GET /learn` | Full 7-module Learn-the-Concept guide + A–Z glossary. |
+| `GET /learn` | Full 7-module Learn-the-Concept guide with Calm Spotlight view, progress tracker, live filter, playable 3-step SVG packet scrubbers, Before/After drag wipe sliders, Stripe-style live HTTP header playground, and A–Z glossary. |
+| `GET /favicon.ico` | Serves WebShield's vector shield emblem ([favicon.svg](file:///e:/websheild/static/favicon.svg)). |
 | `GET /scan/<int:scan_id>/report.json` | Redacted JSON download (includes redacted `evidence`). |
 | `GET /scan/<int:scan_id>/report.html` | Standalone print-ready HTML report (`?inline=1` to preview). |
 | `GET /scan/<int:scan_id>/report.pdf` | ReportLab A4 PDF download (`?inline=1` to preview). |
@@ -242,7 +244,10 @@ WebShield audits any web app regardless of backend technology. Each fix pack off
 
 ## 7. Automated Verification & Launch Commands
 
-### Test Suite Coverage (`56/56 Passed`)
+### Test Suite Coverage (`73/73 Passed`)
+- [test_visual_charts_p3.py](file:///e:/websheild/tests/test_visual_charts_p3.py) — Header layout deduplication, Nano Banana asset existence/size, UI `redact(evidence)` enforcement, normalized 7-axis Radar geometry & Before/After overlay, Effort-vs-Impact 2D Priority Quadrant SVG, Interactive 6-Header Tile Inspector Drawer, Traffic-Light Header/Cookie/Probe/Script matrices, What-If simulator, History Donut/Trend SVGs, inline HTML/ReportLab PDF charts, `/learn` Spotlight stage + 3 interactive labs (Packet Scrubber, Wipe Slider, HTTP Playground), and zero-cost CSP/HTML/banner checks.
+- [test_deep_security.py](file:///e:/websheild/tests/test_deep_security.py) — Deep engine checks: SSRF edge vectors/port bounds, transient idempotent single retry, weak TLS ciphers + SAN mismatch detection, cookie/CORS edge cases, HTML catch-all filtering + `A10:2025` stack-trace leaks (`paths_debug_leak`), CVE version advisories, passive SRI / outdated JS / plaintext password form hygiene (`forms_supply_chain_sri`).
+- [test_ux_v3.py](file:///e:/websheild/tests/test_ux_v3.py) — Batch 2 UX & security invariants: `/favicon.ico`, zero `Set-Cookie`, Bento grid & theme toggle, SVG radial score gauge, `Non-Technical View` toggle, collapsible triangle accordion cards, `previous_scan` delta badge, `/history/compare` diff & error handling, `/learn` filter + 7 distinct inline SVG flow diagrams, and static `|safe` / `innerHTML` / inline-handler checks.
 - [test_validator.py](file:///e:/websheild/tests/test_validator.py) — URL validation, SSRF IP blocking, DNS rebinding mock, redirect-to-SSRF blocking, `RequestBudget` cap.
 - [test_scoring.py](file:///e:/websheild/tests/test_scoring.py) — Score clamping (`0–100`), all `A`/`B`/`C`/`D`/`F` grade boundaries, summary counts.
 - [test_scanners.py](file:///e:/websheild/tests/test_scanners.py) — Standardized schema across all 7 modules, multi-`Set-Cookie` date-comma handling, Soft-404 baseline filter, Module 7 heuristic note.
@@ -263,7 +268,7 @@ cd e:\websheild
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 
-# Run full automated test suite (56 tests)
+# Run full automated test suite (73 tests)
 .\.venv\Scripts\python.exe -m pytest -v
 
 # Start WebShield (debug OFF by default; open http://127.0.0.1:5000)

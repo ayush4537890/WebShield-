@@ -151,18 +151,47 @@ a:hover {
   position: sticky;
   top: 0;
   z-index: 20;
-  background-color: rgba(7, 7, 10, 0.82);
+  background-color: var(--bg-header);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .site-header__inner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1.25rem;
+  min-height: 64px;
+}
+
+.site-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 64px;
+  justify-content: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.site-nav__link {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  padding: 0.36rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.site-nav__link:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-panel);
+}
+
+.site-nav__link.is-active {
+  color: var(--accent);
+  background-color: var(--accent-glow);
+  border-color: rgba(16, 185, 129, 0.35);
 }
 
 .brand {
@@ -170,8 +199,9 @@ a:hover {
   align-items: center;
   gap: 0.6rem;
   font-family: var(--font-display);
+  font-weight: 800;
   font-size: 1.05rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--text-primary);
 }
 
@@ -333,8 +363,10 @@ a:hover {
 
 .hero__heading {
   font-family: var(--font-display);
-  font-size: clamp(1.65rem, 3.6vw, 2.55rem);
-  line-height: 1.2;
+  font-weight: 800;
+  font-size: clamp(1.75rem, 3.8vw, 2.75rem);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
   margin: 0 0 0.85rem;
   color: var(--text-primary);
 }

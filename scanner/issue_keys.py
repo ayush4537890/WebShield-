@@ -36,6 +36,7 @@ ISSUE_KEYS_BY_MODULE: dict[str, tuple[str, ...]] = {
         'exposed_phpinfo',
         'exposed_server_status',
         'exposed_admin',
+        'paths_debug_leak',
         'missing_security_txt',
     ),
     '06_version_disclosure': (
@@ -45,6 +46,7 @@ ISSUE_KEYS_BY_MODULE: dict[str, tuple[str, ...]] = {
     '07_forms_hygiene': (
         'forms_csrf_missing',
         'forms_unencoded_reflection',
+        'forms_supply_chain_sri',
     ),
 }
 

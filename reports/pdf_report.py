@@ -6,6 +6,7 @@ from io import BytesIO
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
+from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -50,6 +51,43 @@ def sanitize_pdf_text(text: Any) -> str:
         raw = raw.replace(src, dst)
     ascii_safe = raw.encode('ascii', errors='replace').decode('ascii')
     return xml_escape(ascii_safe)
+
+
+def _build_penalty_chart(modules: list[dict[str, Any]]) -> Drawing:
+    """Create a pure ReportLab vector bar chart summarizing module statuses and point deductions."""
+    row_h = 15
+    height = max(36, 18 + (len(modules) * row_h))
+    width = 174 * mm
+    drawing = Drawing(width, height)
+
+    bar_x = 64 * mm
+    max_bar_w = 78 * mm
+    status_hex = {'PASS': '#10b981', 'WARN': '#f59e0b', 'FAIL': '#ef4444', 'INFO': '#64748b', 'ERROR': '#64748b'}
+
+    for idx, mod in enumerate(modules):
+        y = height - 16 - (idx * row_h)
+        st = str(mod.get('status', 'INFO')).upper()
+        ded = max(0, int(mod.get('score_deduction', 0)))
+        label = sanitize_pdf_text(f"{mod['module_id'][:2]} {mod['module_name']}"[:28])
+
+        drawing.add(String(2, y + 3, label, fontName='Helvetica', fontSize=8, fillColor=colors.HexColor('#1f2937')))
+        drawing.add(Rect(bar_x, y + 1, max_bar_w, 9, fillColor=colors.HexColor('#e5e7eb'), strokeWidth=0))
+
+        fill_w = max(5 * mm, (min(20, ded) / 20.0) * max_bar_w) if ded > 0 else (18 * mm if st == 'PASS' else 8 * mm)
+        drawing.add(
+            Rect(
+                bar_x,
+                y + 1,
+                fill_w,
+                9,
+                fillColor=colors.HexColor(status_hex.get(st, '#64748b')),
+                strokeWidth=0,
+            )
+        )
+        ded_txt = f'[{st}] -{ded} pts' if ded > 0 else f'[{st}] 0 pts'
+        drawing.add(String(bar_x + max_bar_w + 4 * mm, y + 3, ded_txt, fontName='Courier', fontSize=7.5, fillColor=colors.HexColor('#374151')))
+
+    return drawing
 
 
 def _draw_footer(canvas, doc, disclaimer: str) -> None:
@@ -266,7 +304,11 @@ def generate_pdf_report(scan_id: int, db_path: str | None = None) -> tuple[bytes
     )
     summary_table.setStyle(TableStyle(table_styles))
     story.append(summary_table)
-    story.append(Spacer(1, 10))
+    story.append(Spacer(1, 8))
+    if modules:
+        story.append(Paragraph(sanitize_pdf_text('Module Impact Breakdown Chart'), section_head_style))
+        story.append(_build_penalty_chart(modules))
+        story.append(Spacer(1, 8))
     story.append(Paragraph(sanitize_pdf_text(disclaimer), body_style))
 
     # Page 2+: detailed per-module breakdown

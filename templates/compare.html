@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% from "_partials/charts.html" import security_radar_svg %}
+
+{% block title %}Compare Scan #{{ scan_a.id }} vs #{{ scan_b.id }} — WebShield v2.0{% endblock %}
+
+{% block content %}
+<section aria-labelledby="compare-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span id="compare-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>history/compare // #{{ scan_a.id }} &rarr; #{{ scan_b.id }}
+      </span>
+      <span class="delta-badge {% if score_delta > 0 %}delta-badge--up{% elif score_delta < 0 %}delta-badge--down{% endif %}">
+        {% if score_delta > 0 %}+{{ score_delta }} pts improved{% elif score_delta < 0 %}{{ score_delta }} pts regressed{% else %}0 pts change{% endif %}
+      </span>
+    </div>
+
+    <div class="terminal-card__body">
+      {% if not same_target %}
+      <div class="risk-callout" role="note">
+        <strong>Different Targets Selected:</strong> Comparing <code>{{ scan_a.target_url }}</code> (#{{ scan_a.id }})
+        against <code>{{ scan_b.target_url }}</code> (#{{ scan_b.id }}).
+      </div>
+      {% endif %}
+
+      <div class="compare-top-visual-grid">
+        <div class="compare-side-cards-col">
+          <div class="compare-pair-grid">
+            <div class="compare-side-card">
+              <div class="compare-side-card__label">&gt; baseline // scan #{{ scan_a.id }}</div>
+              <div class="compare-side-card__score">
+                <span class="pill-tag pill-tag--{{ scan_a.grade|lower }}">Grade {{ scan_a.grade }}</span>
+                <strong>{{ scan_a.score }}/100</strong>
+              </div>
+              <div class="compare-side-card__url">{{ scan_a.target_url }}</div>
+              <div class="compare-side-card__meta">
+                {{ scan_a.created_at }} &middot; -{{ scan_a.summary_counts.total_deduction }} pts deducted
+              </div>
+            </div>
+
+            <div class="compare-arrow-mid" aria-hidden="true">
+              <span>&rarr;</span>
+            </div>
+
+            <div class="compare-side-card">
+              <div class="compare-side-card__label">&gt; latest // scan #{{ scan_b.id }}</div>
+              <div class="compare-side-card__score">
+                <span class="pill-tag pill-tag--{{ scan_b.grade|lower }}">Grade {{ scan_b.grade }}</span>
+                <strong>{{ scan_b.score }}/100</strong>
+              </div>
+              <div class="compare-side-card__url">{{ scan_b.target_url }}</div>
+              <div class="compare-side-card__meta">
+                {{ scan_b.created_at }} &middot; -{{ scan_b.summary_counts.total_deduction }} pts deducted
+              </div>
+            </div>
+          </div>
+
+          <div class="stats-strip" style="margin-top: 1rem;" aria-label="Comparison summary statistics">
+            <div class="stat-box">
+              <div class="stat-box__label">score_change</div>
+              <div class="stat-box__value {% if score_delta > 0 %}text-pass{% elif score_delta < 0 %}text-fail{% endif %}">
+                {% if score_delta > 0 %}+{% endif %}{{ score_delta }} pts
+              </div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-box__label">checks_improved</div>
+              <div class="stat-box__value text-pass">{{ improved_count }}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-box__label">checks_regressed</div>
+              <div class="stat-box__value {% if regressed_count > 0 %}text-fail{% endif %}">{{ regressed_count }}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-box__label">deduction_delta</div>
+              <div class="stat-box__value">{% if deduction_delta > 0 %}+{% endif %}{{ deduction_delta }} pts</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="compare-radar-col">
+          {{ security_radar_svg(radar_b, title="before vs after posture", overlay_radar=radar_a, base_label="Scan #" ~ scan_b.id, overlay_label="Scan #" ~ scan_a.id) }}
+        </div>
+      </div>
+
+      <div class="compare-table-wrap" style="margin-top: 1.25rem;">
+        <table class="history-table compare-table">
+          <thead>
+            <tr>
+              <th>check</th>
+              <th>scan #{{ scan_a.id }}</th>
+              <th>scan #{{ scan_b.id }}</th>
+              <th>outcome</th>
+              <th>what changed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for diff in module_diffs %}
+            <tr>
+              <td data-label="check">
+                <strong>{{ diff.module_id[:2] }} &middot; {{ diff.module_name }}</strong>
+                <div class="compare-plain-title">{{ diff.plain_title }}</div>
+              </td>
+              <td data-label="scan #{{ scan_a.id }}">
+                <span class="pill-tag pill-tag--{{ diff.status_a|lower }}">[{{ diff.status_a }}]</span>
+                <span class="compare-pts">(-{{ diff.deduction_a }} pts)</span>
+              </td>
+              <td data-label="scan #{{ scan_b.id }}">
+                <span class="pill-tag pill-tag--{{ diff.status_b|lower }}">[{{ diff.status_b }}]</span>
+                <span class="compare-pts">(-{{ diff.deduction_b }} pts)</span>
+              </td>
+              <td data-label="outcome">
+                {% if diff.outcome == 'improved' %}
+                <span class="pill-tag pill-tag--pass">[IMPROVED]</span>
+                {% elif diff.outcome == 'regressed' %}
+                <span class="pill-tag pill-tag--fail">[REGRESSED]</span>
+                {% else %}
+                <span class="pill-tag">[UNCHANGED]</span>
+                {% endif %}
+              </td>
+              <td data-label="what changed">
+                {% if diff.resolved_issues %}
+                <div class="diff-chip-list">
+                  {% for item in diff.resolved_issues %}
+                  <div class="diff-chip diff-chip--resolved">Fixed: {{ item }}</div>
+                  {% endfor %}
+                </div>
+                {% endif %}
+                {% if diff.new_issues %}
+                <div class="diff-chip-list">
+                  {% for item in diff.new_issues %}
+                  <div class="diff-chip diff-chip--new">New: {{ item }}</div>
+                  {% endfor %}
+                </div>
+                {% endif %}
+                {% if not diff.resolved_issues and not diff.new_issues %}
+                <span class="compare-unchanged-note">{{ diff.summary_b }}</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="action-row" style="margin-top: 1.5rem;">
+        <a class="btn btn--primary" href="{{ url_for('scan_results', scan_id=scan_b.id) }}">open scan #{{ scan_b.id }} report</a>
+        <a class="btn btn--secondary" href="{{ url_for('scan_results', scan_id=scan_a.id) }}">open scan #{{ scan_a.id }} report</a>
+        <a class="btn btn--secondary" href="{{ url_for('scan_history') }}">back to history</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

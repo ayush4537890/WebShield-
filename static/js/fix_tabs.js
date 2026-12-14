@@ -126,20 +126,19 @@
     });
   }
 
-  function setPassExpanded(card, expanded) {
-    const toggleBtn = card.querySelector('[data-pass-toggle]');
-    const summaryStrip = card.querySelector('.pass-summary-strip');
-    card.classList.toggle('is-pass-collapsed', !expanded);
+  function setCardExpanded(card, expanded) {
+    const toggleBtn = card.querySelector('[data-card-toggle]');
+    const collapsedStrip = card.querySelector('.card-collapsed-strip');
+    card.classList.toggle('is-collapsed', !expanded);
     if (toggleBtn) {
       toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      toggleBtn.textContent = expanded ? '[hide]' : '[details]';
     }
-    if (summaryStrip) {
-      summaryStrip.hidden = expanded;
+    if (collapsedStrip) {
+      collapsedStrip.hidden = expanded;
     }
   }
 
-  document.querySelectorAll('.audit-card').forEach(function (card) {
+  document.querySelectorAll('.audit-card').forEach(function (card, cardIdx) {
     const tablist = card.querySelector('.card-mode-tabs');
     if (tablist) {
       tablist.hidden = false;
@@ -174,18 +173,45 @@
       switchCardMode(card, 'findings', false);
     }
 
-    if (card.getAttribute('data-audit-status') === 'PASS') {
-      const toggleBtn = card.querySelector('[data-pass-toggle]');
-      if (toggleBtn) {
-        toggleBtn.hidden = false;
-        toggleBtn.addEventListener('click', function () {
-          const isCollapsed = card.classList.contains('is-pass-collapsed');
-          setPassExpanded(card, isCollapsed);
-        });
-      }
-      setPassExpanded(card, false);
+    const toggleBtn = card.querySelector('[data-card-toggle]');
+    const collapsedStrip = card.querySelector('.card-collapsed-strip');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        const isCollapsed = card.classList.contains('is-collapsed');
+        setCardExpanded(card, isCollapsed);
+      });
     }
+    if (collapsedStrip) {
+      collapsedStrip.addEventListener('click', function () {
+        setCardExpanded(card, true);
+      });
+    }
+    // Expand #1 top card initially; collapse remaining cards behind clickable triangles
+    setCardExpanded(card, cardIdx === 0);
   });
+
+  const expandAllBtn = document.getElementById('expand-all-cards-btn');
+  const collapseAllBtn = document.getElementById('collapse-all-cards-btn');
+  if (expandAllBtn) {
+    expandAllBtn.hidden = false;
+    expandAllBtn.addEventListener('click', function () {
+      document.querySelectorAll('.audit-card').forEach(function (card) {
+        if (!card.hidden) {
+          setCardExpanded(card, true);
+        }
+      });
+    });
+  }
+  if (collapseAllBtn) {
+    collapseAllBtn.hidden = false;
+    collapseAllBtn.addEventListener('click', function () {
+      document.querySelectorAll('.audit-card').forEach(function (card) {
+        if (!card.hidden) {
+          setCardExpanded(card, false);
+        }
+      });
+    });
+  }
 
   function applyFilterMode(mode) {
     filterBtns.forEach(function (btn) {
@@ -204,8 +230,8 @@
     });
   });
 
-  // Scorecard & Top Priority anchor links reveal compacted/filtered cards cleanly
-  document.querySelectorAll('.scorecard-link, .priorities-link').forEach(function (link) {
+  // Scorecard, Priority, Quadrant, & Triage Outline anchor links reveal compacted/filtered cards cleanly
+  document.querySelectorAll('.scorecard-link, .priorities-link, .severity-rail__link, .quadrant-node').forEach(function (link) {
     link.addEventListener('click', function () {
       const href = link.getAttribute('href') || '';
       if (!href.startsWith('#card-')) {
@@ -218,9 +244,7 @@
       if (targetCard.hidden) {
         applyFilterMode('all');
       }
-      if (targetCard.getAttribute('data-audit-status') === 'PASS') {
-        setPassExpanded(targetCard, true);
-      }
+      setCardExpanded(targetCard, true);
     });
   });
 
@@ -326,6 +350,9 @@
     button.setAttribute('data-orig-label', orig);
     button.textContent = label;
     announce(announceMsg);
+    if (typeof window.showWebShieldToast === 'function') {
+      window.showWebShieldToast(announceMsg || 'Copied to clipboard.');
+    }
     window.setTimeout(function () {
       button.textContent = orig;
     }, 1500);
@@ -374,5 +401,249 @@
         button.getAttribute('data-copy-text') || button.getAttribute('data-copy-all') || '';
       copyTextToClipboard(text, button, null, 'Copied to clipboard.');
     });
+  });
+
+  // 4. Non-Technical View vs Technical View mode toggle (uses top-level resultsPage)
+  const audienceBtns = document.querySelectorAll('[data-audience-mode]');
+  const AUDIENCE_STORAGE_KEY = 'webshield_audience_mode';
+
+  function applyAudienceMode(mode) {
+    const isSimple = mode === 'simple';
+    if (resultsPage) {
+      resultsPage.classList.toggle('is-simple-view', isSimple);
+    }
+    audienceBtns.forEach(function (btn) {
+      const active = btn.getAttribute('data-audience-mode') === (isSimple ? 'simple' : 'technical');
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  let savedAudience = 'technical';
+  try {
+    if (window.localStorage.getItem(AUDIENCE_STORAGE_KEY) === 'simple') {
+      savedAudience = 'simple';
+    }
+  } catch (_) {}
+  applyAudienceMode(savedAudience);
+
+  audienceBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const mode = btn.getAttribute('data-audience-mode') === 'simple' ? 'simple' : 'technical';
+      try {
+        window.localStorage.setItem(AUDIENCE_STORAGE_KEY, mode);
+      } catch (_) {}
+      applyAudienceMode(mode);
+    });
+  });
+
+  // 5. Sticky mini summary bar on scroll
+  const summarySection = document.getElementById('results-summary-section');
+  const stickyBar = document.getElementById('results-sticky-bar');
+  const stickyIssuesBtn = document.querySelector('[data-sticky-issues-btn]');
+  if (summarySection && stickyBar && typeof window.IntersectionObserver === 'function') {
+    const obs = new window.IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          stickyBar.hidden = entry.isIntersecting;
+        });
+      },
+      { threshold: 0.05 }
+    );
+    obs.observe(summarySection);
+  }
+  if (stickyIssuesBtn) {
+    stickyIssuesBtn.addEventListener('click', function () {
+      applyFilterMode('issues');
+      if (controlsBar && typeof controlsBar.scrollIntoView === 'function') {
+        controlsBar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
+  // 6. Safe DOM-only syntax highlighting on stack snippets (preserves textContent for copy)
+  const TOKEN_REGEX = /("[^"\n]*"|'[^'\n]*'|\b(?:add_header|Header|always|set|unset|location|server_tokens|return|def|function|const|let|import|from|res\.setHeader|response\.headers|app\.after_request|after_request|app\.use|helmet|Strict-Transport-Security|Content-Security-Policy|X-Frame-Options|X-Content-Type-Options|Referrer-Policy|Permissions-Policy|HttpOnly|Secure|SameSite|deny)\b)/g;
+
+  function appendHighlightedLine(parent, lineText) {
+    const trimmed = lineText.trimStart();
+    if (trimmed.startsWith('#') || trimmed.startsWith('//')) {
+      const commentSpan = document.createElement('span');
+      commentSpan.className = 'tok-comment';
+      commentSpan.textContent = lineText;
+      parent.appendChild(commentSpan);
+      return;
+    }
+
+    let lastIdx = 0;
+    TOKEN_REGEX.lastIndex = 0;
+    let match = TOKEN_REGEX.exec(lineText);
+    while (match !== null) {
+      if (match.index > lastIdx) {
+        parent.appendChild(document.createTextNode(lineText.slice(lastIdx, match.index)));
+      }
+      const token = match[0];
+      const span = document.createElement('span');
+      span.className =
+        token.startsWith('"') || token.startsWith("'") ? 'tok-str' : 'tok-kw';
+      span.textContent = token;
+      parent.appendChild(span);
+      lastIdx = match.index + token.length;
+      match = TOKEN_REGEX.exec(lineText);
+    }
+    if (lastIdx < lineText.length) {
+      parent.appendChild(document.createTextNode(lineText.slice(lastIdx)));
+    }
+  }
+
+  // 7. Penalty-Aware What-If Fix Simulator & Print Viva Button
+  const whatIfBody = document.querySelector('#whatif-simulator .whatif-box__body');
+  const whatIfScoreEl = document.getElementById('whatif-score');
+  const whatIfGradeEl = document.getElementById('whatif-grade');
+  const whatIfDebtNote = document.getElementById('whatif-debt-note');
+  const whatIfChecks = Array.from(document.querySelectorAll('[data-whatif-check]'));
+
+  function mapScoreGrade(score) {
+    if (score >= 90) return 'A';
+    if (score >= 80) return 'B';
+    if (score >= 70) return 'C';
+    if (score >= 60) return 'D';
+    return 'F';
+  }
+
+  function updateWhatIf() {
+    if (!whatIfBody || !whatIfScoreEl || !whatIfGradeEl) {
+      return;
+    }
+    const rawPenalty = parseInt(whatIfBody.getAttribute('data-raw-penalty') || '0', 10);
+    let cleared = 0;
+    whatIfChecks.forEach(function (cb) {
+      if (cb.checked) {
+        cleared += parseInt(cb.getAttribute('data-deduction') || '0', 10);
+      }
+    });
+    const remainingPenalty = Math.max(0, rawPenalty - cleared);
+    const simScore = Math.max(0, Math.min(100, 100 - remainingPenalty));
+    const simGrade = mapScoreGrade(simScore);
+    whatIfScoreEl.textContent = simScore + '/100';
+    whatIfGradeEl.textContent = 'Grade ' + simGrade;
+    whatIfScoreEl.classList.remove('is-pulsing');
+    void whatIfScoreEl.offsetWidth;
+    whatIfScoreEl.classList.add('is-pulsing');
+    if (whatIfDebtNote) {
+      if (remainingPenalty > 100) {
+        whatIfDebtNote.textContent =
+          'Penalty debt reduced to ' + remainingPenalty + ' pts (score climbs above 0 once remaining penalty < 100 pts).';
+      } else if (cleared > 0) {
+        whatIfDebtNote.textContent =
+          'Clearing ' + cleared + ' penalty pts leaves -' + remainingPenalty + ' pts remaining.';
+      } else {
+        whatIfDebtNote.textContent =
+          'Toggle fixes below (note: scores clamp at 0/100 whenever total penalty > 100 pts).';
+      }
+    }
+  }
+
+  whatIfChecks.forEach(function (cb) {
+    cb.addEventListener('change', updateWhatIf);
+  });
+
+  const printVivaBtn = document.getElementById('print-viva-btn');
+  if (printVivaBtn) {
+    printVivaBtn.addEventListener('click', function () {
+      window.print();
+    });
+  }
+
+  // 8b. Interactive 6-Header Tile Inspector Drawer in Module 02
+  const inspectorDrawer = document.getElementById('header-inspector-drawer');
+  const inspectorName = document.getElementById('inspector-name');
+  const inspectorStatus = document.getElementById('inspector-status');
+  const inspectorDesc = document.getElementById('inspector-desc');
+  const inspectorPreview = document.getElementById('inspector-preview');
+  const inspectorBtns = Array.from(document.querySelectorAll('[data-header-inspect]'));
+  const inspectorJumpBtn = document.querySelector('[data-inspector-jump-fix]');
+
+  if (inspectorDrawer && inspectorBtns.length > 0) {
+    inspectorBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const wasExpanded = btn.getAttribute('aria-expanded') === 'true';
+        inspectorBtns.forEach(function (other) {
+          other.setAttribute('aria-expanded', 'false');
+          other.classList.remove('is-selected');
+        });
+        if (wasExpanded) {
+          inspectorDrawer.hidden = true;
+          return;
+        }
+        btn.setAttribute('aria-expanded', 'true');
+        btn.classList.add('is-selected');
+        const st = btn.getAttribute('data-header-status') || 'INFO';
+        if (inspectorName) inspectorName.textContent = btn.getAttribute('data-header-name') || '';
+        if (inspectorStatus) {
+          inspectorStatus.textContent = '[' + st + ']';
+          inspectorStatus.className =
+            'pill-tag ' + (st === 'OK' ? 'pill-tag--pass' : st === 'WEAK' ? 'pill-tag--warn' : 'pill-tag--fail');
+        }
+        if (inspectorDesc) inspectorDesc.textContent = btn.getAttribute('data-header-desc') || '';
+        if (inspectorPreview) inspectorPreview.textContent = btn.getAttribute('data-header-preview') || '';
+        inspectorDrawer.hidden = false;
+      });
+    });
+  }
+
+  if (inspectorJumpBtn) {
+    inspectorJumpBtn.addEventListener('click', function () {
+      const targetMod = inspectorJumpBtn.getAttribute('data-inspector-jump-fix') || '02_http_headers';
+      const card = document.getElementById('card-' + targetMod);
+      if (card) {
+        setCardExpanded(card, true);
+        switchCardMode(card, 'fix', false);
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
+  // 9. Smooth Score Count-Up (respects reduced motion; skips 0/100)
+  const reduceMotion =
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const countNodes = Array.from(document.querySelectorAll('[data-count-target]'));
+  if (!reduceMotion && typeof window.requestAnimationFrame === 'function' && countNodes.length > 0) {
+    countNodes.forEach(function (el) {
+      const targetVal = parseInt(el.getAttribute('data-count-target') || '0', 10);
+      if (!(targetVal > 0)) {
+        return;
+      }
+      const startTs = performance.now();
+      const durationMs = 600;
+      function tick(now) {
+        const elapsed = Math.min(1, (now - startTs) / durationMs);
+        const eased = 1 - Math.pow(1 - elapsed, 3);
+        const cur = Math.round(targetVal * eased);
+        el.textContent = cur + '/100';
+        if (elapsed < 1) {
+          window.requestAnimationFrame(tick);
+        } else {
+          el.textContent = targetVal + '/100';
+        }
+      }
+      window.requestAnimationFrame(tick);
+    });
+  }
+
+  document.querySelectorAll('.fix-code:not(.fix-code--prompt) code').forEach(function (codeEl) {
+    const rawText = codeEl.textContent || '';
+    if (!rawText) {
+      return;
+    }
+    const lines = rawText.split('\n');
+    const frag = document.createDocumentFragment();
+    lines.forEach(function (line, idx) {
+      appendHighlightedLine(frag, line);
+      if (idx < lines.length - 1) {
+        frag.appendChild(document.createTextNode('\n'));
+      }
+    });
+    codeEl.textContent = '';
+    codeEl.appendChild(frag);
   });
 })();
