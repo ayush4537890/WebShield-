@@ -45,7 +45,13 @@
   function setLoadingState() {
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = 'running 7 security checks...';
+      submitBtn.classList.add('is-loading');
+      const lbl = submitBtn.querySelector('.btn-label');
+      if (lbl) {
+        lbl.textContent = 'running 7 security checks...';
+      } else {
+        submitBtn.textContent = 'running 7 security checks...';
+      }
     }
   }
 
@@ -102,6 +108,32 @@
     });
   });
 
+  // 2b. Clear buttons and trim-on-blur for URL inputs (/ and /repo-audit)
+  document.querySelectorAll('[data-clear-input]').forEach(function (clearBtn) {
+    const inputId = clearBtn.getAttribute('data-clear-input');
+    const inp = inputId ? document.getElementById(inputId) : null;
+    if (!inp) return;
+
+    function syncClearVisibility() {
+      clearBtn.hidden = !inp.value.trim();
+    }
+
+    inp.addEventListener('input', syncClearVisibility);
+    inp.addEventListener('blur', function () {
+      if (inp.value && inp.value !== inp.value.trim()) {
+        inp.value = inp.value.trim();
+      }
+      syncClearVisibility();
+    });
+    clearBtn.addEventListener('click', function () {
+      inp.value = '';
+      syncClearVisibility();
+      inp.focus();
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    syncClearVisibility();
+  });
+
   // 3. Open matching concept panel on /learn when URL hash is provided (IDs start with digits)
   if (window.location.hash && window.location.hash.length > 1) {
     const targetId = decodeURIComponent(window.location.hash.slice(1));
@@ -109,27 +141,90 @@
     if (el && el.tagName === 'DETAILS') {
       el.open = true;
       el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      el.classList.add('is-jump-highlight');
+      window.setTimeout(function () {
+        el.classList.remove('is-jump-highlight');
+      }, 1200);
     }
   }
 
-  // 4. Scroll-to-top button
+  // 4. Scroll-to-top button + Scroll-aware sticky header depth
   const scrollBtn = document.getElementById('scroll-top-btn');
-  if (scrollBtn) {
-    window.addEventListener(
-      'scroll',
-      function () {
-        if (window.scrollY > 240) {
-          scrollBtn.classList.add('is-visible');
-        } else {
-          scrollBtn.classList.remove('is-visible');
-        }
-      },
-      { passive: true }
-    );
+  const siteHeader = document.querySelector('.site-header');
+  function syncScrollUi() {
+    const y = window.scrollY || 0;
+    if (scrollBtn) {
+      scrollBtn.classList.toggle('is-visible', y > 240);
+    }
+    if (siteHeader) {
+      siteHeader.classList.toggle('is-scrolled', y > 16);
+    }
+  }
+  window.addEventListener('scroll', syncScrollUi, { passive: true });
+  syncScrollUi();
 
+  if (scrollBtn) {
     scrollBtn.addEventListener('click', function () {
       const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     });
   }
+
+  // 5. Quick '/' keyboard shortcut to focus search or URL bar
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey) {
+      return;
+    }
+    const active = document.activeElement;
+    if (
+      active &&
+      (active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        active.tagName === 'SELECT' ||
+        active.isContentEditable)
+    ) {
+      return;
+    }
+    const targetField =
+      document.getElementById('learn-search-input') ||
+      document.getElementById('history-q') ||
+      document.getElementById('target-url-input') ||
+      document.getElementById('repo-url-input');
+    if (targetField) {
+      ev.preventDefault();
+      targetField.focus();
+      if (typeof targetField.select === 'function') {
+        targetField.select();
+      }
+    }
+  });
+
+  // 6. Scanner Homepage First-Impression 3D Tilt & Bento Spotlight Glow
+  const reduceMotionPref =
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointerPref =
+    window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+
+  const homeVisual = document.getElementById('hero-visual-frame');
+  if (homeVisual && finePointerPref && !reduceMotionPref) {
+    homeVisual.addEventListener('mousemove', function (ev) {
+      const r = homeVisual.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width - 0.5;
+      const y = (ev.clientY - r.top) / r.height - 0.5;
+      homeVisual.style.setProperty('--hx', (y * -7).toFixed(2) + 'deg');
+      homeVisual.style.setProperty('--hy', (x * 7).toFixed(2) + 'deg');
+    });
+    homeVisual.addEventListener('mouseleave', function () {
+      homeVisual.style.setProperty('--hx', '0deg');
+      homeVisual.style.setProperty('--hy', '0deg');
+    });
+  }
+
+  document.querySelectorAll('.bento-card').forEach(function (card) {
+    card.addEventListener('mousemove', function (ev) {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mouse-x', (ev.clientX - r.left).toFixed(0) + 'px');
+      card.style.setProperty('--mouse-y', (ev.clientY - r.top).toFixed(0) + 'px');
+    });
+  });
 })();

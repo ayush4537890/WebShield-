@@ -75,15 +75,18 @@
       <form class="filter-form" method="GET" action="{{ url_for('scan_history') }}">
         <div class="filter-field">
           <label class="field-label" for="history-q">search target URL</label>
-          <input
-            id="history-q"
-            class="filter-input"
-            type="text"
-            name="q"
-            value="{{ q }}"
-            maxlength="200"
-            placeholder="e.g. demo-weak or example.com"
-          >
+          <div class="history-search-wrap">
+            <input
+              id="history-q"
+              class="filter-input"
+              type="text"
+              name="q"
+              value="{{ q }}"
+              maxlength="200"
+              placeholder="e.g. demo-weak or example.com"
+            >
+            <kbd class="search-kbd-hint" title="Press / to search" aria-hidden="true">/</kbd>
+          </div>
         </div>
         <div class="filter-field filter-field--grade">
           <label class="field-label" for="history-grade">grade</label>
@@ -156,20 +159,24 @@
               </td>
               <td data-label="actions">
                 <div class="history-actions">
-                  <a class="mini-btn" href="{{ url_for('scan_results', scan_id=s.id) }}">[view]</a>
-                  <a class="mini-btn" href="{{ url_for('download_report_pdf', scan_id=s.id) }}">[pdf]</a>
-                  <a class="mini-btn" href="{{ url_for('download_report_html', scan_id=s.id) }}">[html]</a>
-                  <a class="mini-btn" href="{{ url_for('download_report_json', scan_id=s.id) }}">[json]</a>
-                  <a class="mini-btn" href="{{ url_for('index', target=s.target_url) }}">[rescan]</a>
-                  <form
-                    method="POST"
-                    action="{{ url_for('delete_history_scan', scan_id=s.id) }}"
-                    data-delete-form="1"
-                    data-target-url="{{ s.target_url }}"
-                    style="display: inline;"
-                  >
-                    <button class="mini-btn mini-btn--danger" type="submit">[delete]</button>
-                  </form>
+                  <div class="history-actions__group">
+                    <a class="mini-btn" href="{{ url_for('scan_results', scan_id=s.id) }}">[view]</a>
+                    <a class="mini-btn" href="{{ url_for('index', target=s.target_url) }}">[rescan]</a>
+                    <form
+                      method="POST"
+                      action="{{ url_for('delete_history_scan', scan_id=s.id) }}"
+                      data-delete-form="1"
+                      data-target-url="{{ s.target_url }}"
+                      style="display: inline;"
+                    >
+                      <button class="mini-btn mini-btn--danger" type="submit">[delete]</button>
+                    </form>
+                  </div>
+                  <div class="history-actions__group">
+                    <a class="mini-btn" href="{{ url_for('download_report_pdf', scan_id=s.id) }}">[pdf]</a>
+                    <a class="mini-btn" href="{{ url_for('download_report_html', scan_id=s.id) }}">[html]</a>
+                    <a class="mini-btn" href="{{ url_for('download_report_json', scan_id=s.id) }}">[json]</a>
+                  </div>
                 </div>
               </td>
             </tr>

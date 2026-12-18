@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+
+{% block title %}GitHub Repo Secret & .env Checker — WebShield v2.0{% endblock %}
+
+{% block content %}
+<section class="hero-centered" aria-labelledby="repo-hero-heading">
+  <span class="hero__eyebrow">&gt; system/repo_secret_guard // layer A + layer B</span>
+  <h1 id="repo-hero-heading" class="hero__heading">GitHub Repo .env &amp; API-Key Checker</h1>
+  <p class="hero__subtitle hero__subtitle--centered">
+    Inspect public GitHub repos for committed <code>.env</code> files, private keys, missing <code>.gitignore</code> rules, and exposed API tokens.
+  </p>
+
+  <ul class="trust-pills trust-pills--centered" aria-label="Repository checker safety guarantees">
+    <li class="trust-pill">Public Repos Only</li>
+    <li class="trust-pill">SSRF Allowlisted</li>
+    <li class="trust-pill">Masked Secrets</li>
+    <li class="trust-pill">Top {{ max_files }} Files</li>
+  </ul>
+</section>
+
+<section class="hero-box-centered" aria-labelledby="repo-form-heading">
+  <div class="terminal-card hero-scan-card">
+    <div class="terminal-card__bar">
+      <span id="repo-form-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>repo_guard/target_input
+      </span>
+      <span class="pill-tag">HEAD TREE + TOP {{ max_files }} FILES</span>
+    </div>
+
+    <div class="terminal-card__body">
+      {% if error_msg %}
+      <div class="banner-alert banner-alert--warn" role="alert">
+        <strong>&gt; repo_guard_notice:</strong> {{ error_msg }}
+      </div>
+      {% endif %}
+
+      <form
+        id="repo-audit-form"
+        class="scan-form"
+        method="post"
+        action="{{ url_for('repo_audit') }}"
+        novalidate
+      >
+        <div class="field-group">
+          <label class="field-label" for="repo-url-input">&gt; github_repo_url</label>
+          <div class="url-row">
+            <div class="url-input-wrap url-pill-bar">
+              <span class="url-input-wrap__prefix" aria-hidden="true">&gt;_</span>
+              <input
+                id="repo-url-input"
+                class="url-input"
+                type="url"
+                name="repo_url"
+                value="{{ repo_url }}"
+                placeholder="https://github.com/owner/repo"
+                autocomplete="url"
+                spellcheck="false"
+                required
+              >
+              <button
+                type="button"
+                id="repo-url-clear"
+                class="url-clear-btn"
+                data-clear-input="repo-url-input"
+                aria-label="Clear GitHub repository URL"
+                hidden
+              >&times;</button>
+              <button id="run-repo-audit-btn" class="btn btn--primary url-pill-bar__btn" type="submit">
+                <svg class="btn-inline-svg btn-hide-on-load" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>
+                </svg>
+                <span class="btn-label">check repo for leaks</span>
+              </button>
+            </div>
+          </div>
+          <p class="field-hint">
+            Supports public <code>https://github.com/&lt;owner&gt;/&lt;repo&gt;</code> URLs (default branch HEAD snapshot). Full secret values are never stored or echoed back.
+          </p>
+        </div>
+
+        <label class="auth-check" for="repo-authorized-checkbox">
+          <input id="repo-authorized-checkbox" type="checkbox" name="authorized" value="yes">
+          <span class="auth-check__label">
+            I am inspecting my own public repository or have permission to audit this public codebase.
+          </span>
+        </label>
+
+        <div id="repo-form-feedback" class="form-feedback" role="alert" aria-live="polite"></div>
+      </form>
+
+      <form method="post" action="{{ url_for('repo_audit') }}" class="demo-row" aria-label="Built-in offline repository demos">
+        <span class="demo-row__label">&gt; offline_repo_demos:</span>
+        <button class="btn btn--danger" type="submit" name="demo_mode" value="weak">
+          demo leaked repo (grade F)
+        </button>
+        <button class="btn btn--secondary" type="submit" name="demo_mode" value="secure">
+          demo safe repo (grade A)
+        </button>
+        <a class="btn btn--secondary" href="{{ url_for('index') }}">
+          check live website URL
+        </a>
+      </form>
+    </div>
+  </div>
+</section>
+
+{% if report %}
+<section id="repo-audit-results" class="repo-results-section" aria-labelledby="repo-results-heading">
+  <div class="terminal-card">
+    <div class="terminal-card__bar">
+      <span id="repo-results-heading" class="terminal-card__title">
+        <span class="prompt-arrow">&gt;</span>repo_guard/report // {{ report.owner }}/{{ report.repo }}
+      </span>
+      <div class="summary-bar-tags">
+        {% if report.is_demo %}
+        <span class="pill-tag pill-tag--warn">[OFFLINE DEMO FIXTURE]</span>
+        {% endif %}
+        <span class="pill-tag">branch: {{ report.branch }}</span>
+      </div>
+    </div>
+
+    <div class="terminal-card__body">
+      {% set repo_dial_len = ((report.score * 75) / 100)|round(2) %}
+      {% set repo_tone = 'pass' if report.grade in ('A', 'B') else ('warn' if report.grade in ('C', 'D') else 'fail') %}
+      <div class="repo-results-header">
+        <div class="score-gauge-card score-gauge-card--{{ repo_tone }}">
+          <div class="score-gauge-wrap">
+            <svg class="score-gauge-svg score-gauge-svg--{{ repo_tone }}" viewBox="0 0 120 120" width="148" height="148" aria-hidden="true">
+              <defs>
+                <linearGradient id="ws-repo-grad-pass" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#10b981"/>
+                  <stop offset="100%" stop-color="#06b6d4"/>
+                </linearGradient>
+                <linearGradient id="ws-repo-grad-warn" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#fbbf24"/>
+                  <stop offset="100%" stop-color="#f59e0b"/>
+                </linearGradient>
+                <linearGradient id="ws-repo-grad-fail" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#fb7185"/>
+                  <stop offset="100%" stop-color="#ef4444"/>
+                </linearGradient>
+              </defs>
+              <circle class="score-gauge__ticks" cx="60" cy="60" r="39.5" />
+              <circle
+                class="score-gauge__track"
+                cx="60"
+                cy="60"
+                r="50"
+                pathLength="100"
+                stroke-dasharray="75 25"
+                transform="rotate(135 60 60)"
+              />
+              <circle
+                class="score-gauge__fill score-gauge__fill--{{ report.grade | upper }} {% if report.score == 0 %}score-gauge__fill--zero{% endif %}"
+                cx="60"
+                cy="60"
+                r="50"
+                pathLength="100"
+                style="--target-score: {{ repo_dial_len }};"
+                stroke-dasharray="{{ repo_dial_len }} 100"
+                stroke="url(#ws-repo-grad-{{ repo_tone }})"
+                transform="rotate(135 60 60)"
+              />
+            </svg>
+            <div class="grade-badge grade-badge--{{ report.grade | upper }} grade-badge--overlay" aria-label="Repo grade {{ report.grade }}">
+              <span class="grade-badge__letter">{{ report.grade }}</span>
+              <span class="grade-badge__label">{{ report.score }}/100</span>
+            </div>
+          </div>
+          <span class="dial-status-pill pill-tag pill-tag--{{ repo_tone }}">
+            <span class="dial-status-dot" aria-hidden="true"></span>
+            {% if report.score >= 90 %}CLEAN REPO{% elif report.score >= 70 %}REVIEW NEEDED{% else %}LEAK RISK{% endif %}
+          </span>
+        </div>
+
+        <div class="repo-results-summary">
+          <div class="results-target">{{ report.repo_url }}</div>
+          <h2 class="repo-verdict-title">{{ report.verdict_headline }}</h2>
+
+          <div class="repo-chip-row">
+            <span class="pill-tag">{{ report.tree_file_count }} files mapped</span>
+            <span class="pill-tag">{{ report.inspected_file_count }} priority files scanned</span>
+            {% if report.gitignore_ok %}
+            <span class="pill-tag pill-tag--pass">.gitignore: .env ignored</span>
+            {% elif report.has_gitignore %}
+            <span class="pill-tag pill-tag--fail">.gitignore: missing .env rule (-10 pts)</span>
+            {% else %}
+            <span class="pill-tag pill-tag--fail">.gitignore missing (-10 pts)</span>
+            {% endif %}
+            {% if report.files_truncated %}
+            <span class="pill-tag pill-tag--warn">capped at top {{ report.max_inspect_files }} text files</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="consequence-callout">
+        <span class="consequence-callout__label">What happens if leaked:</span>
+        <span>{{ report.plain_risk }}</span>
+      </div>
+
+      <div class="repo-split-grid">
+        <section class="repo-subpanel" aria-labelledby="layer-a-heading">
+          <h3 id="layer-a-heading" class="mini-section-title">
+            &gt; layer_a // exposed .env, keys &amp; database artifacts ({{ report.exposed_files | length }})
+          </h3>
+          {% if report.exposed_files %}
+          <ul class="findings-list">
+            {% for item in report.exposed_files %}
+            <li class="finding-item finding-item--high">
+              <strong>{{ item.path }}</strong> &mdash; {{ item.category }}
+              <span class="finding-meta">[{{ item.severity }} · -{{ item.deduction }} pts]</span>
+              <div class="finding-sub">{{ item.reason }}</div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="empty-inline-pass">
+            [PASS] No committed <code>.env</code> secrets, private key files, or database snapshots detected in the repository tree.
+          </div>
+          {% endif %}
+        </section>
+
+        <section class="repo-subpanel" aria-labelledby="layer-b-heading">
+          <h3 id="layer-b-heading" class="mini-section-title">
+            &gt; layer_b // hardcoded API keys &amp; credential matches ({{ report.secret_matches | length }})
+          </h3>
+          {% if report.secret_matches %}
+          <div class="table-wrap">
+            <table class="data-table repo-finding-table">
+              <thead>
+                <tr>
+                  <th>File &amp; Line</th>
+                  <th>Rule</th>
+                  <th>Masked Secret</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for s in report.secret_matches %}
+                <tr>
+                  <td>
+                    <code>{{ s.path }}:{{ s.line }}</code>
+                  </td>
+                  <td>{{ s.rule }}</td>
+                  <td><code>{{ s.masked_value }}</code></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty-inline-pass">
+            [PASS] No active hardcoded API keys, private key blocks, or database URI passwords matched across the {{ report.inspected_file_count }} scanned files (placeholders and env lookups excluded).
+          </div>
+          {% endif %}
+        </section>
+      </div>
+
+      <section class="repo-remediation-panel" aria-labelledby="repo-cleanup-heading">
+        <div class="repo-remediation-head">
+          <h3 id="repo-cleanup-heading" class="mini-section-title">&gt; emergency_cleanup_steps</h3>
+          <a class="mini-btn" href="{{ url_for('about_project') }}">[how repo scoring works]</a>
+        </div>
+        <ol class="action-steps__list">
+          {% for step in report.remediation_steps %}
+          <li>{{ step }}</li>
+          {% endfor %}
+        </ol>
+
+        <div class="ai-prompt-box">
+          <div class="ai-prompt-box__head">
+            <div>
+              <div class="ai-prompt-box__eyebrow">&gt; fix_with_ai // secret-redacted prompt</div>
+              <p class="ai-prompt-box__desc">
+                Paste into ChatGPT, Claude, Cursor, or Antigravity to update <code>.gitignore</code> and switch your codebase safely to environment variables.
+              </p>
+            </div>
+            <button
+              class="mini-btn mini-btn--accent"
+              type="button"
+              data-copy-target="repo-ai-prompt-pre"
+              data-copy-label="Copied Repo AI Fix Prompt to clipboard!"
+            >
+              <svg class="btn-inline-svg svg-copy-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <svg class="btn-inline-svg svg-check-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 6 9 17l-5-5"/>
+              </svg>
+              <span class="btn-label">[copy AI fix prompt]</span>
+            </button>
+          </div>
+          <pre id="repo-ai-prompt-pre" class="fix-code fix-code--prompt"><code>{{ report.ai_prompt }}</code></pre>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/repo_audit.js') }}" defer></script>
+{% endblock %}

@@ -23,6 +23,7 @@
   const statusBanner = document.getElementById('live-status-banner');
   const statusBannerText = document.getElementById('live-status-banner-text');
   const statusBannerAction = document.getElementById('live-status-banner-action');
+  const holdBtn = document.getElementById('live-hold-btn');
 
   if (!scanForm || !targetInput || !authCheckbox || !liveConsole || !logPane) {
     return;
@@ -60,6 +61,16 @@
   let requestsUsed = 0;
   let userScrolledUp = false;
   let terminalReached = false;
+  let holdOnConsole = false;
+
+  if (holdBtn) {
+    holdBtn.addEventListener('click', function () {
+      holdOnConsole = !holdOnConsole;
+      holdBtn.classList.toggle('is-active', holdOnConsole);
+      holdBtn.textContent = holdOnConsole ? '[pinned: stay here]' : '[pin console]';
+      holdBtn.setAttribute('aria-pressed', holdOnConsole ? 'true' : 'false');
+    });
+  }
 
   function setFeedback(msg) {
     if (feedbackEl) {
@@ -151,10 +162,21 @@
     updateProtocolIndicator();
   }
 
+  function setBtnLabel(text, loading) {
+    if (!submitBtn) return;
+    submitBtn.classList.toggle('is-loading', !!loading);
+    const lbl = submitBtn.querySelector('.btn-label');
+    if (lbl) {
+      lbl.textContent = text;
+    } else {
+      submitBtn.textContent = text;
+    }
+  }
+
   function resetSubmitButton() {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'run security audit';
+      setBtnLabel('run security audit', false);
     }
   }
 
@@ -216,12 +238,22 @@
     }
     terminalReached = false;
     userScrolledUp = false;
+    holdOnConsole = false;
     completedCount = 0;
     totalCount = 7;
     requestsUsed = 0;
     startedAtMs = Date.now();
 
     liveConsole.hidden = false;
+    if (holdBtn) {
+      holdBtn.hidden = false;
+      holdBtn.classList.remove('is-active');
+      holdBtn.textContent = '[pin console]';
+      holdBtn.setAttribute('aria-pressed', 'false');
+    }
+    if (typeof liveConsole.scrollIntoView === 'function') {
+      liveConsole.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
     if (statusTag) {
       statusTag.textContent = '[RUNNING]';
       statusTag.className = 'pill-tag pill-tag--warn';
@@ -409,6 +441,12 @@
         statusBannerText.textContent = msg;
         statusBannerAction.textContent = '';
 
+        const gradePill = document.createElement('span');
+        const g = String(data.grade || 'F').toUpperCase();
+        gradePill.className = 'live-grade-chip pill-tag ' + (g === 'A' || g === 'B' ? 'pill-tag--pass' : g === 'C' || g === 'D' ? 'pill-tag--warn' : 'pill-tag--fail');
+        gradePill.textContent = 'GRADE ' + g + ' · ' + data.score + '/100';
+        statusBannerAction.appendChild(gradePill);
+
         const openLink = document.createElement('a');
         openLink.className = 'btn btn--primary';
         openLink.href = data.result_url;
@@ -418,12 +456,16 @@
 
       const reduceMotion =
         window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduceMotion) {
+      if (holdOnConsole) {
+        appendLog('info', 'terminal pinned — click "open results now" when ready to inspect full report.');
+      } else if (reduceMotion) {
         window.location.assign(data.result_url);
       } else {
         window.setTimeout(function () {
-          window.location.assign(data.result_url);
-        }, 800);
+          if (!holdOnConsole) {
+            window.location.assign(data.result_url);
+          }
+        }, 1400);
       }
       return;
     }
@@ -482,7 +524,7 @@
     resetConsole(rawUrl);
     appendLog('info', 'connecting to WebShield live audit stream...');
     if (submitBtn) {
-      submitBtn.textContent = 'running live checks...';
+      setBtnLabel('running live checks...', true);
     }
 
     window
@@ -588,7 +630,7 @@
     setScanningVisualState(true, rawUrl);
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = 'starting live audit...';
+      setBtnLabel('starting live audit...', true);
     }
 
     if (isServerless) {
@@ -614,7 +656,7 @@
           return;
         }
         if (submitBtn) {
-          submitBtn.textContent = 'running live checks...';
+          setBtnLabel('running live checks...', true);
         }
         resetConsole(rawUrl);
         connectStream(res.body.stream_url);

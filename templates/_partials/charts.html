@@ -1,9 +1,12 @@
 {# WebShield v2.0 — Reusable Inline SVG Charts & Evidence-Driven Security Matrices #}
 
 {% macro security_radar_svg(radar, title="7-Axis Security Posture", overlay_radar=None, base_label="Latest", overlay_label="Baseline") -%}
-<div class="radar-card">
+<div class="radar-card" {% if not overlay_radar %}data-radar-interactive="1"{% endif %}>
   <div class="radar-card__head">
     <span class="radar-card__title">&gt; {{ title }}</span>
+    {% if not overlay_radar %}
+    <span class="pill-tag" data-radar-sim-tag hidden>[LIVE PREVIEW]</span>
+    {% endif %}
     {% if overlay_radar %}
     <div class="radar-legend">
       <span class="radar-legend__item"><span class="radar-dot radar-dot--base"></span>{{ overlay_label }}</span>
@@ -21,9 +24,18 @@
     {% if overlay_radar %}
     <polygon class="radar-poly radar-poly--overlay" points="{{ overlay_radar.polygon_points }}" />
     {% endif %}
-    <polygon class="radar-poly radar-poly--main" points="{{ radar.polygon_points }}" />
+    <polygon class="radar-poly radar-poly--main" points="{{ radar.polygon_points }}" data-base-points="{{ radar.polygon_points }}" />
     {% for ax in radar.axes %}
-    <circle class="radar-vertex radar-vertex--{{ ax.status|lower }}" cx="{{ ax.vx }}" cy="{{ ax.vy }}" r="4.2">
+    <circle
+      class="radar-vertex radar-vertex--{{ ax.status|lower }}"
+      cx="{{ ax.vx }}"
+      cy="{{ ax.vy }}"
+      r="4.2"
+      data-axis-idx="{{ loop.index0 }}"
+      data-module-id="{{ ax.module_id }}"
+      data-base-pct="{{ ax.pct }}"
+      data-base-status="{{ ax.status|lower }}"
+    >
       <title>{{ ax.label }}: {{ ax.pct }}% ({{ ax.status }}, -{{ ax.deduction }} pts)</title>
     </circle>
     <text class="radar-label" x="{{ ax.lx }}" y="{{ ax.ly }}" text-anchor="{{ ax.anchor }}">{{ ax.label }}</text>

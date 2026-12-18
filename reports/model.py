@@ -811,6 +811,146 @@ def _build_master_ai_prompt(scan: dict[str, Any], ordered_cards: list[dict[str, 
     return '\n'.join(lines)
 
 
+def _build_analyst_verdict(
+    scan: dict[str, Any],
+    ordered_cards: list[dict[str, Any]],
+    top_priorities: list[dict[str, Any]],
+    raw_penalty_sum: int,
+) -> dict[str, str]:
+    """Generate a deterministic, plain-English Audit Analyst summary from actual scan outcomes."""
+    score = int(scan.get('score', 0))
+    grade = str(scan.get('grade', 'F'))
+    failing = [c for c in ordered_cards if c.get('status') in ('FAIL', 'WARN')]
+    fail_cnt = sum(1 for c in failing if c.get('status') == 'FAIL')
+    warn_cnt = len(failing) - fail_cnt
+
+    if score >= 90:
+        tone = 'pass'
+        headline = 'Hardened posture — core security defenses verified.'
+        if failing:
+            top = failing[0]
+            summary = (
+                f'This target achieved {score}/100 (Grade {grade}) with 0 critical failures and 1 minor advisory '
+                f'in {top["plain_title"]}: {top["summary"]}'
+            )
+        else:
+            summary = (
+                f'This target achieved {score}/100 (Grade {grade}) across all 7 passive security modules '
+                'with zero detected deductions.'
+            )
+    else:
+        tone = 'warn' if score >= 60 else 'fail'
+        headline = f'Immediate hardening recommended ({fail_cnt} high-risk fail, {warn_cnt} warning).'
+        top_card = next((c for c in failing if top_priorities and c['module_id'] == top_priorities[0]['module_id']), failing[0] if failing else None)
+        first_risk = ''
+        if top_card:
+            first_risk = (top_card.get('if_not_fixed') or [top_card.get('summary', '')])[0]
+        top_label = top_card['plain_title'] if top_card else 'security configuration'
+        debt_note = (
+            f' Total raw deductions (-{raw_penalty_sum} pts) exceed 100, keeping the score clamped at 0/100 until multiple items are fixed.'
+            if raw_penalty_sum > 100
+            else ''
+        )
+        summary = (
+            f'Scored {score}/100 (Grade {grade}). Biggest priority: {top_label} — {first_risk}{debt_note}'
+        )
+
+    return {'tone': tone, 'headline': headline, 'summary': summary}
+
+
+def _build_scan_qa_data(
+    scan: dict[str, Any],
+    ordered_cards: list[dict[str, Any]],
+    raw_penalty_sum: int,
+) -> dict[str, Any]:
+    """Build deterministic preset Q&As and searchable module index for Ask About This Scan."""
+    score = int(scan.get('score', 0))
+    grade = str(scan.get('grade', 'F'))
+    counts = scan.get('summary_counts') or {}
+    failing = [c for c in ordered_cards if c.get('status') in ('FAIL', 'WARN')]
+    passing = [c for c in ordered_cards if c.get('status') == 'PASS']
+
+    clamp_note = (
+        f' Because raw deductions total -{raw_penalty_sum} pts (> 100), WebShield clamps the final score at 0/100 until multiple fixes bring remaining debt under 100.'
+        if raw_penalty_sum > 100
+        else ''
+    )
+    score_answer = (
+        f'WebShield starts every audit at 100 and subtracts risk-weighted penalties across 7 checks: '
+        f'{counts.get("pass", 0)} passed, {counts.get("warn", 0)} warned, and {counts.get("fail", 0)} failed '
+        f'(total raw penalty: -{raw_penalty_sum} pts, final score: {score}/100, Grade {grade}).{clamp_note}'
+    )
+
+    if failing:
+        top = failing[0]
+        top_risk = (top.get('if_not_fixed') or [top.get('summary', '')])[0]
+        top_fix = (top.get('fix_items') or [{}])[0].get('title') or (top.get('remediation') or ['Review recommendations'])[0]
+        first_answer = (
+            f'Start with {top["plain_title"]} ({top["status"]}, -{top["score_deduction"]} pts). '
+            f'Why it matters: {top_risk} Next action: {top_fix}.'
+        )
+        first_mod = top['module_id']
+    else:
+        first_answer = 'All 7 audited categories passed with zero active failures or warnings! Use Re-scan after future updates to keep Grade A.'
+        first_mod = ordered_cards[0]['module_id'] if ordered_cards else ''
+
+    cookie_card = next((c for c in ordered_cards if c['module_id'] == '03_cookie_security'), None)
+    if cookie_card and cookie_card.get('no_cookies_observed'):
+        cookie_answer = (
+            'The target did not send any Set-Cookie headers on the initial landing page response. '
+            'That scores PASS because nothing insecure was exposed unauthenticated, though login/API cookies require authenticated testing.'
+        )
+    elif passing:
+        passed_names = ', '.join(c['plain_title'] for c in passing[:3])
+        cookie_answer = f'Currently passing cleanly: {passed_names}. Always preserve TLS/HTTPS, HSTS, CSP, and HttpOnly cookies during deployments.'
+    else:
+        cookie_answer = (
+            'Checks run strictly non-intrusively on public HTTP responses: WebShield never brute-forces logins, '
+            'which keeps scans safe and legal without breaking production servers.'
+        )
+
+    ai_answer = (
+        'Click [copy all fixes as AI prompt] at the top of this page and paste it into ChatGPT, Cursor, Claude, or Antigravity. '
+        'Or choose your 1 stack above (Nginx, Apache, Express.js, or Flask) and copy the code snippet into the listed file path, then click "re-scan this url".'
+    )
+
+    presets = [
+        {'label': f'Why Grade {grade} ({score}/100)?', 'answer': score_answer, 'module_id': ''},
+        {'label': 'What should I fix first?', 'answer': first_answer, 'module_id': first_mod},
+        {'label': 'What passed / scan limits?', 'answer': cookie_answer, 'module_id': '03_cookie_security'},
+        {'label': 'How do I fix with AI or Flask?', 'answer': ai_answer, 'module_id': ''},
+    ]
+
+    mod_kw_map = {
+        '01_tls_ssl': 'tls ssl https lock encryption certificate cert expired cipher redirect',
+        '02_http_headers': 'headers csp hsts x-frame-options clickjacking nosniff referrer permissions',
+        '03_cookie_security': 'cookie cookies session httponly secure samesite csrf token',
+        '04_cors_methods': 'cors cross-origin origin wildcard methods options put delete trace',
+        '05_exposed_paths': 'path env git backup phpinfo admin debug stack trace error swagger',
+        '06_version_disclosure': 'banner server apache nginx php werkzeug powered version cve generator',
+        '07_forms_hygiene': 'form csrf xss reflection script sri integrity password iframe mixed content',
+    }
+
+    modules_qa = []
+    for c in ordered_cards:
+        fix_title = (c.get('fix_items') or [{}])[0].get('title') or (c.get('remediation') or [''])[0] or 'No changes required.'
+        risk_line = (c.get('if_not_fixed') or [c.get('summary', '')])[0]
+        modules_qa.append(
+            {
+                'module_id': c['module_id'],
+                'plain_title': c['plain_title'],
+                'status': c['status'],
+                'deduction': int(c.get('score_deduction', 0)),
+                'summary': c['summary'],
+                'risk': risk_line,
+                'fix': fix_title,
+                'keywords': f"{c['module_name'].lower()} {c['plain_title'].lower()} {mod_kw_map.get(c['module_id'], '')}",
+            }
+        )
+
+    return {'presets': presets, 'modules': modules_qa}
+
+
 def build_results_view(scan_id: int, db_path: str | None = None) -> dict[str, Any] | None:
     """Merge scan findings with Learn-the-Concept explainers, scannable UI rows, and fix packs."""
     scan = db.get_scan(scan_id, db_path=db_path)
@@ -1026,12 +1166,16 @@ def build_results_view(scan_id: int, db_path: str | None = None) -> dict[str, An
     owasp_coverage = _compute_owasp_coverage(enriched_results)
     priority_quadrant = compute_priority_quadrant(ordered_cards)
     raw_penalty_sum = sum(max(0, int(r.get('score_deduction', 0))) for r in enriched_results)
+    analyst_verdict = _build_analyst_verdict(scan, ordered_cards, top_priorities, raw_penalty_sum)
+    qa_data = _build_scan_qa_data(scan, ordered_cards, raw_penalty_sum)
     tls_card = next((c for c in enriched_results if c['module_id'] == '01_tls_ssl'), {})
     return {
         'scan': scan,
         'ordered_cards': ordered_cards,
         'top_priorities': top_priorities,
         'priority_quadrant': priority_quadrant,
+        'analyst_verdict': analyst_verdict,
+        'qa_data': qa_data,
         'master_ai_prompt': master_ai_prompt,
         'previous_scan': previous_scan,
         'radar': radar_data,

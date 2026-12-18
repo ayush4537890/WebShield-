@@ -35,13 +35,7 @@
       <span class="pill-tag" data-wipe-pct>50% split</span>
     </div>
 
-    <div class="wipe-stage" style="--wipe: 50%;">
-      <div class="wipe-pane wipe-pane--safe">
-        <span class="wipe-pane__badge wipe-pane__badge--safe">{{ lab_cfg.wipe.safe_badge }}</span>
-        <code class="wipe-pane__code">{{ lab_cfg.wipe.safe_line }}</code>
-        <p class="wipe-pane__outcome">{{ lab_cfg.wipe.safe_outcome }}</p>
-      </div>
-
+    <div class="wipe-stage" style="--wipe: 50%; --bad-alpha: 1; --safe-alpha: 1;">
       <div class="wipe-pane wipe-pane--bad">
         <span class="wipe-pane__badge wipe-pane__badge--bad">{{ lab_cfg.wipe.bad_badge }}</span>
         <code class="wipe-pane__code">{{ lab_cfg.wipe.bad_line }}</code>
@@ -52,6 +46,15 @@
         <span class="wipe-handle">&harr;</span>
       </div>
 
+      <div class="wipe-pane wipe-pane--safe">
+        <span class="wipe-pane__badge wipe-pane__badge--safe">{{ lab_cfg.wipe.safe_badge }}</span>
+        <code class="wipe-pane__code">{{ lab_cfg.wipe.safe_line }}</code>
+        <p class="wipe-pane__outcome">{{ lab_cfg.wipe.safe_outcome }}</p>
+      </div>
+    </div>
+
+    <div class="wipe-slider-row">
+      <span class="wipe-slider-cap wipe-slider-cap--safe">Hardened Focus</span>
       <input
         type="range"
         class="wipe-range"
@@ -61,6 +64,7 @@
         value="50"
         aria-label="Slide left or right to compare unsafe versus hardened configuration for {{ module_id }}"
       >
+      <span class="wipe-slider-cap wipe-slider-cap--bad">Unsafe Focus</span>
     </div>
   </div>
 

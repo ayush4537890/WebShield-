@@ -65,3 +65,8 @@ HISTORY_PAGE_SIZE = 15
 HISTORY_MAX_QUERY_LEN = 200
 LOG_MESSAGE_MAX_CHARS = 160
 PDF_MAX_LINES_PER_MODULE = 40
+
+# GitHub Repository Secret Audit settings
+GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN', '').strip()
+REPO_AUDIT_MAX_FILES = 15
+REPO_AUDIT_MAX_FILE_BYTES = 102400  # 100 KB per inspected source file

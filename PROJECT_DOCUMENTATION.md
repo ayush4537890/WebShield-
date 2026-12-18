@@ -63,6 +63,7 @@ WebShield is a lightweight, zero-cost, browser-based **non-intrusive web securit
 | [scanner/paths_audit.py](file:///e:/websheild/scanner/paths_audit.py) | Module 5 (`05_exposed_paths`): Soft-404 baseline filter + rate-limited sensitive & info path checks. |
 | [scanner/banners_audit.py](file:///e:/websheild/scanner/banners_audit.py) | Module 6 (`06_version_disclosure`): `Server`, `X-Powered-By`, `X-AspNet-Version`, `X-Generator` version banner audit. |
 | [scanner/forms_audit.py](file:///e:/websheild/scanner/forms_audit.py) | Module 7 (`07_forms_hygiene`): Passive POST anti-CSRF token check + single benign GET canary reflection check. |
+| [scanner/repo_audit.py](file:///e:/websheild/scanner/repo_audit.py) | SSRF-guarded public GitHub repository `.env`, private key, `.gitignore`, and masked API-key leak checker (`/repo-audit`). |
 | [reports/model.py](file:///e:/websheild/reports/model.py) | `redact()`, `sanitize_download_filename()`, `build_report_model()`, `build_results_view()`, scannable finding formatter, top priorities, and `STACK_USAGE_GUIDE`. |
 | [reports/json_report.py](file:///e:/websheild/reports/json_report.py) | Redacted JSON report serializer (only format including `evidence`). |
 | [reports/html_report.py](file:///e:/websheild/reports/html_report.py) | Standalone HTML report renderer using [templates/report.html](file:///e:/websheild/templates/report.html). |
@@ -235,16 +236,20 @@ WebShield audits any web app regardless of backend technology. Each fix pack off
 | `GET /history/compare?a=<id>&b=<id>` | Side-by-side Before/After score diff comparing two saved scans across all 7 audit modules. |
 | `POST /history/<int:scan_id>/delete` | Same-origin protected cascading delete → `303` redirect to `/history`. |
 | `GET /learn` | Full 7-module Learn-the-Concept guide with Calm Spotlight view, progress tracker, live filter, playable 3-step SVG packet scrubbers, Before/After drag wipe sliders, Stripe-style live HTTP header playground, and A–Z glossary. |
+| `GET / POST /repo-audit` | Public GitHub repository `.env`, `.gitignore`, private key & masked API-key secret checker (plus built-in offline Weak/Safe repo demos). |
+| `GET /about` | Interactive 3D SecOps methodology showcase with multi-plane Hero & Perimeter Nano Banana 3D renders, animated telemetry Bento SVG charts, Dual-Engine packet-trace playback, 7-module click inspector, 10-tile OWASP Top 10:2025 heatmap, and Advantages vs. Honest Limitations. |
 | `GET /favicon.ico` | Serves WebShield's vector shield emblem ([favicon.svg](file:///e:/websheild/static/favicon.svg)). |
 | `GET /scan/<int:scan_id>/report.json` | Redacted JSON download (includes redacted `evidence`). |
 | `GET /scan/<int:scan_id>/report.html` | Standalone print-ready HTML report (`?inline=1` to preview). |
 | `GET /scan/<int:scan_id>/report.pdf` | ReportLab A4 PDF download (`?inline=1` to preview). |
+| `GET /badge/<int:scan_id>.svg` | Dynamic GitHub README security score & grade SVG badge. |
 
 ---
 
 ## 7. Automated Verification & Launch Commands
 
-### Test Suite Coverage (`73/73 Passed`)
+### Test Suite Coverage (`78/78 Automated Tests`)
+- [test_repo_audit_and_about.py](file:///e:/websheild/tests/test_repo_audit_and_about.py) — GitHub URL SSRF/allowlist validation, secret detection & mandatory masking, placeholder exclusion, Layer A `.gitignore` & `.env`/key checks, mocked GitHub API error handling, offline Weak/Safe repo demos, and `/about` honesty matrix.
 - [test_visual_charts_p3.py](file:///e:/websheild/tests/test_visual_charts_p3.py) — Header layout deduplication, Nano Banana asset existence/size, UI `redact(evidence)` enforcement, normalized 7-axis Radar geometry & Before/After overlay, Effort-vs-Impact 2D Priority Quadrant SVG, Interactive 6-Header Tile Inspector Drawer, Traffic-Light Header/Cookie/Probe/Script matrices, What-If simulator, History Donut/Trend SVGs, inline HTML/ReportLab PDF charts, `/learn` Spotlight stage + 3 interactive labs (Packet Scrubber, Wipe Slider, HTTP Playground), and zero-cost CSP/HTML/banner checks.
 - [test_deep_security.py](file:///e:/websheild/tests/test_deep_security.py) — Deep engine checks: SSRF edge vectors/port bounds, transient idempotent single retry, weak TLS ciphers + SAN mismatch detection, cookie/CORS edge cases, HTML catch-all filtering + `A10:2025` stack-trace leaks (`paths_debug_leak`), CVE version advisories, passive SRI / outdated JS / plaintext password form hygiene (`forms_supply_chain_sri`).
 - [test_ux_v3.py](file:///e:/websheild/tests/test_ux_v3.py) — Batch 2 UX & security invariants: `/favicon.ico`, zero `Set-Cookie`, Bento grid & theme toggle, SVG radial score gauge, `Non-Technical View` toggle, collapsible triangle accordion cards, `previous_scan` delta badge, `/history/compare` diff & error handling, `/learn` filter + 7 distinct inline SVG flow diagrams, and static `|safe` / `innerHTML` / inline-handler checks.

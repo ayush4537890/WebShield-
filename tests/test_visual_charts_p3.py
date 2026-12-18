@@ -299,4 +299,54 @@ def test_quadrant_inspector_and_learn_interactive_labs(live_server):
     assert len(res_soup.select('button[data-card-toggle] .audit-triangle')) == 7
     assert len(res_soup.select('.card-collapsed-strip')) == 7
 
+    # Verify Unified Pill Search Bar + Mobile Bottom Nav (5 links) on Homepage
+    home_soup = BeautifulSoup(home_html, 'html.parser')
+    assert home_soup.select_one('#url-input-wrap.url-pill-bar #run-audit-btn') is not None
+    assert len(home_soup.select('.mobile-bottom-nav a.mobile-bottom-nav__link')) == 5
+    assert len(home_soup.select('#primary-site-nav a.site-nav__link')) == 5
+
+    # Verify Audit Analyst Verdict, Offline Q&A Box, Interactive Radar Morph Hooks & GitHub SVG Badge
+    assert res_soup.select_one('.analyst-verdict-card') is not None
+    assert res_soup.select_one('#scan-qa-box[data-qa-json]') is not None
+    assert len(res_soup.select('[data-qa-preset]')) == 4
+    assert res_soup.select_one('[data-radar-interactive="1"] .radar-vertex[data-module-id]') is not None
+    assert res_soup.select_one('[data-whatif-check][data-module-id]') is not None
+    badge_btn = res_soup.select_one('#copy-badge-md-btn[data-copy-badge]')
+    assert badge_btn is not None and '.svg)' in badge_btn['data-copy-badge']
+
+    weak_id = int(r_weak.url.rstrip('/').split('/')[-1])
+    badge_ok = requests.get(f'{live_server}/badge/{weak_id}.svg', timeout=10)
+    assert badge_ok.status_code == 200
+    assert 'image/svg+xml' in badge_ok.headers.get('Content-Type', '')
+    assert '0/100 Grade F' in badge_ok.text
+    assert 'Set-Cookie' not in badge_ok.headers
+
+    badge_404 = requests.get(f'{live_server}/badge/999999.svg', timeout=10)
+    assert badge_404.status_code == 404
+    assert 'image/svg+xml' in badge_404.headers.get('Content-Type', '')
+
+    # Verify Linux Live Console placement above showcase + Results Terminal View mode
+    assert home_soup.select_one('.hero-scan-section #live-console #live-hold-btn') is not None
+    banner_action = home_soup.select_one('#live-status-banner #live-status-banner-action')
+    assert banner_action is not None and banner_action.name == 'div' and not banner_action.has_attr('hidden')
+    assert home_html.index('id="live-console"') < home_html.index('class="showcase-banner"')
+    assert res_soup.select_one('#audience-terminal-btn[data-audience-mode="terminal"]') is not None
+    cli_pre = res_soup.select_one('#terminal-cli-view #terminal-cli-pre')
+    assert cli_pre is not None
+    assert '$ webshield audit' in cli_pre.get_text()
+    assert '01_tls_ssl' in cli_pre.get_text()
+    assert 'EXIT_CODE=1' in cli_pre.get_text()
+
+    # Verify Option 1 4-Tab Workspace Structure on /results/<id>
+    assert res_soup.select_one('#results-workspace-tabs') is not None
+    assert len(res_soup.select('[data-ws-tab]')) == 4
+    assert len(res_soup.select('[data-ws-pane]')) == 4
+    assert res_soup.select_one('#overview-radar-slot [data-radar-interactive="1"]') is not None
+    assert res_soup.select_one('#simulate-radar-slot') is not None
+    assert len(res_soup.select('.triage-chip')) == 7
+    assert len(res_soup.select('[data-open-fix-mod]')) >= 6
+
+
+
+
 

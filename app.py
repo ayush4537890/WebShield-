@@ -41,7 +41,9 @@ from reports.model import (
 from reports.pdf_report import generate_pdf_report
 from scanner import controller, load_concepts, load_knowledge
 from scanner.events import EVENT_SCAN_ERROR, TERMINAL_EVENTS
+from scanner.issue_keys import ALL_ISSUE_KEYS, ISSUE_KEYS_BY_MODULE
 from scanner.jobs import iter_sse_stream, job_manager
+from scanner.repo_audit import audit_github_repo, run_demo_repo_audit
 from scanner.validator import validate_target_url
 
 logger = logging.getLogger(__name__)
@@ -664,6 +666,347 @@ def create_app(database_path: str | None = None) -> Flask:
             labs=get_learn_labs(),
         )
 
+    @flask_app.route('/repo-audit', methods=['GET', 'POST'])
+    def repo_audit():
+        if request.method == 'POST':
+            if not _is_same_origin_post():
+                return _render_error(
+                    'Cross-Origin Request Blocked',
+                    'ORIGIN_CHECK_FAILED',
+                    'Cross-origin POST requests to /repo-audit are not permitted.',
+                    403,
+                )
+
+            demo_mode = (request.form.get('demo_mode') or '').strip().lower()
+            if demo_mode in ('weak', 'secure'):
+                report = run_demo_repo_audit(demo_mode)
+                return render_template(
+                    'repo_audit.html',
+                    repo_url=report['repo_url'],
+                    report=report,
+                    error_msg='',
+                    max_files=config.REPO_AUDIT_MAX_FILES,
+                )
+
+            repo_url = (request.form.get('repo_url') or '').strip()
+            authorized_raw = request.form.get('authorized')
+            is_authorized = str(authorized_raw or '').strip().lower() in {'on', 'true', '1', 'yes'}
+            if not is_authorized:
+                return (
+                    render_template(
+                        'repo_audit.html',
+                        repo_url=repo_url,
+                        report=None,
+                        error_msg='Please confirm permission to audit this public repository before WebShield fetches GitHub files.',
+                        max_files=config.REPO_AUDIT_MAX_FILES,
+                    ),
+                    400,
+                )
+
+            ok, report, err_msg = audit_github_repo(repo_url)
+            if not ok or report is None:
+                return (
+                    render_template(
+                        'repo_audit.html',
+                        repo_url=repo_url,
+                        report=None,
+                        error_msg=err_msg,
+                        max_files=config.REPO_AUDIT_MAX_FILES,
+                    ),
+                    400,
+                )
+
+            return render_template(
+                'repo_audit.html',
+                repo_url=report['repo_url'],
+                report=report,
+                error_msg='',
+                max_files=config.REPO_AUDIT_MAX_FILES,
+            )
+
+        prefill_repo = (request.args.get('repo') or '').strip()
+        return render_template(
+            'repo_audit.html',
+            repo_url=prefill_repo,
+            report=None,
+            error_msg='',
+            max_files=config.REPO_AUDIT_MAX_FILES,
+        )
+
+    @flask_app.route('/about', methods=['GET'])
+    def about_project():
+        knowledge = load_knowledge()
+        concepts_data = load_concepts()
+        modules_dict = knowledge.get('modules', {})
+        max_ded_map = {
+            '01_tls_ssl': 20,
+            '02_http_headers': 20,
+            '03_cookie_security': 20,
+            '04_cors_methods': 20,
+            '05_exposed_paths': 20,
+            '06_version_disclosure': 10,
+            '07_forms_hygiene': 20,
+        }
+        short_labels = {
+            '01_tls_ssl': 'TLS / SSL',
+            '02_http_headers': 'HTTP Headers',
+            '03_cookie_security': 'Cookies',
+            '04_cors_methods': 'CORS & Methods',
+            '05_exposed_paths': 'Exposed Paths',
+            '06_version_disclosure': 'Server Banners',
+            '07_forms_hygiene': 'Forms & SRI',
+        }
+        ordered_modules = []
+        for mod_id in sorted(modules_dict.keys()):
+            mod_meta = modules_dict[mod_id]
+            rc = len(ISSUE_KEYS_BY_MODULE.get(mod_id, ()))
+            ordered_modules.append(
+                {
+                    'module_id': mod_id,
+                    'module_num': mod_id[:2],
+                    'short_label': short_labels.get(mod_id, mod_meta.get('module_name', mod_id)),
+                    'short_owasp': str(mod_meta.get('owasp_category', '')).split(' - ')[0],
+                    'rule_count': rc,
+                    'rule_pct': round((rc / 7.0) * 100),
+                    'max_deduction': max_ded_map.get(mod_id, 20),
+                    **mod_meta,
+                }
+            )
+
+        owasp_rows = [
+            {
+                'code': 'A02:2025',
+                'name': 'Security Misconfiguration',
+                'coverage': 'Modules 02, 03, 04, 05, 06 — Security headers, cookies, CORS/OPTIONS, Soft-404 filtered paths, server banners.',
+            },
+            {
+                'code': 'A03:2025',
+                'name': 'Software Supply Chain Failures',
+                'coverage': 'Module 07 — Passive outdated jQuery/Bootstrap/Lodash advisory signatures & third-party CDN risk cues.',
+            },
+            {
+                'code': 'A04:2025',
+                'name': 'Cryptographic Failures',
+                'coverage': 'Module 01 + Repo Scan — TLS 1.2/1.3 cipher checks, X.509 trust/expiry, HTTP->HTTPS redirects, plus exposed keys.',
+            },
+            {
+                'code': 'A05:2025',
+                'name': 'Injection / CSRF Hygiene',
+                'coverage': 'Module 07 — POST form anti-CSRF token presence + benign single-canary HTML reflection check.',
+            },
+            {
+                'code': 'A08:2025',
+                'name': 'Software or Data Integrity Failures',
+                'coverage': 'Module 07 — External <script src> Subresource Integrity (SRI integrity="") audit.',
+            },
+            {
+                'code': 'A10:2025',
+                'name': 'Mishandled Exceptional Conditions',
+                'coverage': 'Module 05 — Passive error/stack-trace signature detection (Werkzeug, Django, PHP, SQLSTATE) on 404 probes.',
+            },
+        ]
+
+        owasp_matrix = [
+            {
+                'code': 'A01:2025',
+                'name': 'Broken Access Control',
+                'state': 'boundary',
+                'badge': 'BOUNDARY',
+                'modules': 'Out of Scope',
+                'note': 'Requires authenticated multi-user logins and session roles.',
+            },
+            {
+                'code': 'A02:2025',
+                'name': 'Security Misconfiguration',
+                'state': 'active',
+                'badge': 'ACTIVE',
+                'modules': 'Mod 02 · 03 · 04 · 05 · 06',
+                'note': 'Audits headers, cookies, CORS/OPTIONS, Soft-404 paths, and server banners.',
+            },
+            {
+                'code': 'A03:2025',
+                'name': 'Software Supply Chain',
+                'state': 'active',
+                'badge': 'ACTIVE',
+                'modules': 'Mod 07',
+                'note': 'Detects passive outdated JS library signatures (jQuery, Bootstrap, Lodash).',
+            },
+            {
+                'code': 'A04:2025',
+                'name': 'Cryptographic Failures',
+                'state': 'active',
+                'badge': 'ACTIVE',
+                'modules': 'Mod 01 + Repo Scan',
+                'note': 'Verifies TLS 1.2/1.3, certificate trust/expiry, redirects, and private keys.',
+            },
+            {
+                'code': 'A05:2025',
+                'name': 'Injection / CSRF Hygiene',
+                'state': 'active',
+                'badge': 'ACTIVE',
+                'modules': 'Mod 07',
+                'note': 'Checks POST form CSRF tokens and benign GET canary HTML encoding.',
+            },
+            {
+                'code': 'A06:2025',
+                'name': 'Insecure Design',
+                'state': 'boundary',
+                'badge': 'BOUNDARY',
+                'modules': 'Out of Scope',
+                'note': 'Architecture threat modeling requires human review.',
+            },
+            {
+                'code': 'A07:2025',
+                'name': 'Authentication Failures',
+                'state': 'boundary',
+                'badge': 'BOUNDARY',
+                'modules': 'Out of Scope',
+                'note': 'Passive audit intentionally skips brute-force or credential attacks.',
+            },
+            {
+                'code': 'A08:2025',
+                'name': 'Software & Data Integrity',
+                'state': 'active',
+                'badge': 'ACTIVE',
+                'modules': 'Mod 07',
+                'note': 'Verifies external <script src> Subresource Integrity (SRI) attributes.',
+            },
+            {
+                'code': 'A09:2025',
+                'name': 'Security Logging & Alerting',
+                'state': 'boundary',
+                'badge': 'BOUNDARY',
+                'modules': 'Out of Scope',
+                'note': 'Server-side logs are internal to hosting infrastructure.',
+            },
+            {
+                'code': 'A10:2025',
+                'name': 'Mishandled Exceptions',
+                'state': 'active',
+                'badge': 'ACTIVE',
+                'modules': 'Mod 05',
+                'note': 'Detects Werkzeug, Django, PHP Fatal, and SQLSTATE stack leaks on 404.',
+            },
+        ]
+
+        pipeline_modes = {
+            'website': {
+                'title': 'Live Website Audit Flow',
+                'subtitle': 'Non-intrusive surface inspection capped at 20 requests and 6s timeout.',
+                'steps': [
+                    {
+                        'num': '01',
+                        'title': 'Auth & URL Gate',
+                        'badge': 'SAME-ORIGIN',
+                        'trace': 'post /scan/start -> authorized=true · scheme=https:// validated',
+                        'detail': 'Confirms explicit test consent and strips fragments or embedded @ creds.',
+                    },
+                    {
+                        'num': '02',
+                        'title': 'SSRF & IP Guard',
+                        'badge': 'DNS BLOCK',
+                        'trace': 'validate_target_url -> 169.254.169.254 / 0.0.0.0 / localhost [BLOCKED]',
+                        'detail': 'Re-validates DNS and every redirect hop against private & metadata ranges.',
+                    },
+                    {
+                        'num': '03',
+                        'title': '7 Passive Probes',
+                        'badge': 'MAX 20 REQ',
+                        'trace': 'audit 01..07 -> TLS 1.3 OK · CSP missing · Soft-404 filtered -> 20 req cap',
+                        'detail': 'Runs 7 read-only modules with Custom-404 noise filtering and SSE logs.',
+                    },
+                    {
+                        'num': '04',
+                        'title': 'Redact & Remediate',
+                        'badge': '4 STACKS + AI',
+                        'trace': 'redact(evidence) -> grade B (82/100) -> Nginx/Flask snippet + PDF ready',
+                        'detail': 'Masks tokens in exports and outputs 4-stack code fixes & AI prompts.',
+                    },
+                ],
+            },
+            'repo': {
+                'title': 'GitHub Repo Secret Flow',
+                'subtitle': 'SSRF-guarded public repository check for .env files & leaked keys.',
+                'steps': [
+                    {
+                        'num': '01',
+                        'title': 'GitHub Allowlist',
+                        'badge': 'HTTPS ONLY',
+                        'trace': 'parse_github_repo_url -> https://github.com/owner/repo normalized',
+                        'detail': 'Permits only https://github.com/<owner>/<repo>; rejects custom ports & IPs.',
+                    },
+                    {
+                        'num': '02',
+                        'title': 'Layer A Tree Check',
+                        'badge': '.GITIGNORE',
+                        'trace': 'git/trees/main -> .env flagged · certs/*.key flagged · .gitignore checked',
+                        'detail': 'Scans committed tree paths while ignoring safe .env.example templates.',
+                    },
+                    {
+                        'num': '03',
+                        'title': 'Layer B Key Scan',
+                        'badge': 'TOP 15 FILES',
+                        'trace': 'raw.githubusercontent -> config.py scanned (placeholders skipped)',
+                        'detail': 'Inspects up to 15 priority text files (<100 KB) for AI/cloud/DB key literals.',
+                    },
+                    {
+                        'num': '04',
+                        'title': 'Mask & AI Cleanup',
+                        'badge': 'ZERO RAW ECHO',
+                        'trace': 'mask_secret -> AIza****...9k2Q -> 4-step cleanup + AI prompt generated',
+                        'detail': 'Redacts every match immediately so full keys never touch HTML or storage.',
+                    },
+                ],
+            },
+        }
+
+        capability_meters = [
+            {
+                'label': 'Read-Only Safety (Zero Exploit Payloads)',
+                'value_label': '100% Passive',
+                'pct': 100,
+                'tone': 'emerald',
+            },
+            {
+                'label': 'Mandatory Secret & Token Masking',
+                'value_label': '100% Redacted',
+                'pct': 100,
+                'tone': 'cyan',
+            },
+            {
+                'label': 'Active Attack / Brute-Force Fuzzing',
+                'value_label': '0% Intentional',
+                'pct': 0,
+                'tone': 'amber',
+            },
+            {
+                'label': 'Private Repo / Auth Portal Crawling',
+                'value_label': '0% Public-Only',
+                'pct': 0,
+                'tone': 'amber',
+            },
+        ]
+
+        stats = {
+            'web_modules': len(ordered_modules),
+            'issue_rules': len(ALL_ISSUE_KEYS),
+            'owasp_categories': len(owasp_rows),
+            'glossary_terms': len(concepts_data.get('glossary', [])),
+            'fix_stacks': 4,
+            'max_requests': config.MAX_REQUESTS_PER_SCAN,
+            'max_repo_files': config.REPO_AUDIT_MAX_FILES,
+        }
+        return render_template(
+            'about.html',
+            modules=ordered_modules,
+            owasp_rows=owasp_rows,
+            owasp_matrix=owasp_matrix,
+            pipeline_modes=pipeline_modes,
+            capability_meters=capability_meters,
+            stats=stats,
+            serverless_mode=config.SERVERLESS_MODE,
+        )
+
     @flask_app.route('/scan/<int:scan_id>/report.json', methods=['GET'])
     def download_report_json(scan_id: int):
         payload, model = generate_json_report(scan_id, db_path=_db_path())
@@ -723,6 +1066,53 @@ def create_app(database_path: str | None = None) -> Flask:
         resp = make_response(pdf_bytes, 200)
         resp.headers['Content-Type'] = 'application/pdf'
         resp.headers['Content-Disposition'] = f'{disposition}; filename={filename}'
+        return resp
+
+    @flask_app.route('/badge/<int:scan_id>.svg', methods=['GET'])
+    def scan_badge_svg(scan_id: int):
+        scan = db.get_scan(scan_id, db_path=_db_path())
+        if scan is None:
+            svg_404 = (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="166" height="20" role="img" '
+                'aria-label="WebShield: not found"><title>WebShield: not found</title>'
+                '<rect width="74" height="20" rx="3" fill="#1e293b"/>'
+                '<rect x="74" width="92" height="20" rx="3" fill="#64748b"/>'
+                '<g fill="#ffffff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">'
+                '<text x="37" y="14" font-weight="700">WebShield</text>'
+                '<text x="120" y="14">not found</text></g></svg>'
+            )
+            resp = make_response(svg_404, 404)
+            resp.headers['Content-Type'] = 'image/svg+xml; charset=utf-8'
+            return resp
+
+        score = max(0, min(100, int(scan.get('score', 0))))
+        raw_grade = str(scan.get('grade', 'F')).strip().upper()[:1]
+        grade = raw_grade if raw_grade in ('A', 'B', 'C', 'D', 'F') else 'F'
+        grade_colors = {
+            'A': '#059669',
+            'B': '#10b981',
+            'C': '#d97706',
+            'D': '#ea580c',
+            'F': '#dc2626',
+        }
+        badge_color = grade_colors[grade]
+        right_label = escape(f'{score}/100 Grade {grade}')
+        aria_txt = escape(f'WebShield: {score}/100 Grade {grade}')
+        svg_badge = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="176" height="20" role="img" '
+            f'aria-label="{aria_txt}"><title>{aria_txt}</title>'
+            '<clipPath id="ws-b"><rect width="176" height="20" rx="4" fill="#fff"/></clipPath>'
+            '<g clip-path="url(#ws-b)">'
+            '<rect width="74" height="20" fill="#1e293b"/>'
+            f'<rect x="74" width="102" height="20" fill="{badge_color}"/>'
+            '</g>'
+            '<g fill="#ffffff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">'
+            '<text x="37" y="14" font-weight="700">WebShield</text>'
+            f'<text x="125" y="14" font-weight="700">{right_label}</text>'
+            '</g></svg>'
+        )
+        resp = make_response(svg_badge, 200)
+        resp.headers['Content-Type'] = 'image/svg+xml; charset=utf-8'
         return resp
 
     # ------------------------------------------------------------------

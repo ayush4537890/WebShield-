@@ -87,13 +87,65 @@
     });
   }
 
-  // 1. Progressive enhancement for Results cards: inner mode tabs + compact PASS state + filter
+  // 1. Progressive enhancement for Results cards + 4-Tab Workspace Navigation
   if (resultsPage) {
     resultsPage.classList.add('js-results-enhanced');
   }
   if (controlsBar) {
     controlsBar.classList.add('is-enhanced');
   }
+
+  const wsTabs = Array.from(document.querySelectorAll('[data-ws-tab]'));
+  const wsPanes = Array.from(document.querySelectorAll('[data-ws-pane]'));
+  const overviewRadarSlot = document.getElementById('overview-radar-slot');
+  const simulateRadarSlot = document.getElementById('simulate-radar-slot');
+  const sharedRadarNode = document.querySelector('[data-radar-interactive="1"]');
+  const VALID_WS_TABS = ['overview', 'checks', 'fix', 'qa'];
+
+  function activateWorkspaceTab(tabName, focusTabBtn) {
+    if (wsPanes.length === 0) {
+      return;
+    }
+    const cleanTab = VALID_WS_TABS.indexOf(tabName) !== -1 ? tabName : 'overview';
+    wsTabs.forEach(function (btn) {
+      const isActive = btn.getAttribute('data-ws-tab') === cleanTab;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      btn.setAttribute('tabindex', isActive ? '0' : '-1');
+      if (isActive && focusTabBtn) {
+        btn.focus();
+      }
+    });
+    wsPanes.forEach(function (pane) {
+      pane.hidden = pane.getAttribute('data-ws-pane') !== cleanTab;
+    });
+    if (sharedRadarNode) {
+      if (cleanTab === 'fix' && simulateRadarSlot) {
+        simulateRadarSlot.appendChild(sharedRadarNode);
+      } else if (overviewRadarSlot) {
+        overviewRadarSlot.appendChild(sharedRadarNode);
+      }
+    }
+  }
+
+  wsTabs.forEach(function (tabBtn, idx) {
+    tabBtn.addEventListener('click', function () {
+      const targetTab = tabBtn.getAttribute('data-ws-tab');
+      if (targetTab) {
+        activateWorkspaceTab(targetTab, false);
+      }
+    });
+    tabBtn.addEventListener('keydown', function (ev) {
+      let nextIdx = -1;
+      if (ev.key === 'ArrowRight') nextIdx = (idx + 1) % wsTabs.length;
+      else if (ev.key === 'ArrowLeft') nextIdx = (idx - 1 + wsTabs.length) % wsTabs.length;
+      if (nextIdx !== -1 && wsTabs[nextIdx]) {
+        ev.preventDefault();
+        const t = wsTabs[nextIdx].getAttribute('data-ws-tab');
+        if (t) activateWorkspaceTab(t, true);
+      }
+    });
+  });
 
   function switchCardMode(card, targetMode, focusTab) {
     const modeTabs = card.querySelectorAll('[data-card-tab]');
@@ -230,9 +282,9 @@
     });
   });
 
-  // Scorecard, Priority, Quadrant, & Triage Outline anchor links reveal compacted/filtered cards cleanly
-  document.querySelectorAll('.scorecard-link, .priorities-link, .severity-rail__link, .quadrant-node').forEach(function (link) {
-    link.addEventListener('click', function () {
+  // Scorecard, Priority, Quadrant, Triage Pills, & Rail anchor links switch cleanly to Tab 2 & expand target
+  document.querySelectorAll('.scorecard-link, .priorities-link, .severity-rail__link, .quadrant-node, .triage-chip').forEach(function (link) {
+    link.addEventListener('click', function (ev) {
       const href = link.getAttribute('href') || '';
       if (!href.startsWith('#card-')) {
         return;
@@ -241,10 +293,19 @@
       if (!targetCard) {
         return;
       }
+      ev.preventDefault();
+      activateWorkspaceTab('checks', false);
       if (targetCard.hidden) {
         applyFilterMode('all');
       }
       setCardExpanded(targetCard, true);
+      targetCard.classList.add('is-jump-highlight');
+      window.setTimeout(function () {
+        targetCard.classList.remove('is-jump-highlight');
+      }, 1200);
+      window.requestAnimationFrame(function () {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     });
   });
 
@@ -346,15 +407,18 @@
   }
 
   function setButtonFlash(button, label, announceMsg) {
-    const orig = button.getAttribute('data-orig-label') || button.textContent;
-    button.setAttribute('data-orig-label', orig);
-    button.textContent = label;
+    const lbl = button.querySelector('.btn-label') || button;
+    const orig = lbl.getAttribute('data-orig-label') || lbl.textContent;
+    lbl.setAttribute('data-orig-label', orig);
+    lbl.textContent = label;
+    button.classList.add('is-copied');
     announce(announceMsg);
     if (typeof window.showWebShieldToast === 'function') {
       window.showWebShieldToast(announceMsg || 'Copied to clipboard.');
     }
     window.setTimeout(function () {
-      button.textContent = orig;
+      lbl.textContent = orig;
+      button.classList.remove('is-copied');
     }, 1500);
   }
 
@@ -403,17 +467,19 @@
     });
   });
 
-  // 4. Non-Technical View vs Technical View mode toggle (uses top-level resultsPage)
+  // 4. Non-Technical View vs Technical View (and Terminal View shortcut -> Tab 4)
   const audienceBtns = document.querySelectorAll('[data-audience-mode]');
+  const terminalCliView = document.getElementById('terminal-cli-view');
   const AUDIENCE_STORAGE_KEY = 'webshield_audience_mode';
+  const CHECK_VIEW_MODES = ['simple', 'technical'];
 
   function applyAudienceMode(mode) {
-    const isSimple = mode === 'simple';
+    const cleanMode = CHECK_VIEW_MODES.indexOf(mode) !== -1 ? mode : 'technical';
     if (resultsPage) {
-      resultsPage.classList.toggle('is-simple-view', isSimple);
+      resultsPage.classList.toggle('is-simple-view', cleanMode === 'simple');
     }
     audienceBtns.forEach(function (btn) {
-      const active = btn.getAttribute('data-audience-mode') === (isSimple ? 'simple' : 'technical');
+      const active = btn.getAttribute('data-audience-mode') === cleanMode;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
@@ -421,15 +487,26 @@
 
   let savedAudience = 'technical';
   try {
-    if (window.localStorage.getItem(AUDIENCE_STORAGE_KEY) === 'simple') {
-      savedAudience = 'simple';
+    const storedMode = window.localStorage.getItem(AUDIENCE_STORAGE_KEY);
+    if (CHECK_VIEW_MODES.indexOf(storedMode) !== -1) {
+      savedAudience = storedMode;
     }
   } catch (_) {}
   applyAudienceMode(savedAudience);
 
   audienceBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      const mode = btn.getAttribute('data-audience-mode') === 'simple' ? 'simple' : 'technical';
+      const raw = btn.getAttribute('data-audience-mode') || 'technical';
+      if (raw === 'terminal') {
+        activateWorkspaceTab('qa', false);
+        if (terminalCliView && typeof terminalCliView.scrollIntoView === 'function') {
+          window.requestAnimationFrame(function () {
+            terminalCliView.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
+        return;
+      }
+      const mode = raw === 'simple' ? 'simple' : 'technical';
       try {
         window.localStorage.setItem(AUDIENCE_STORAGE_KEY, mode);
       } catch (_) {}
@@ -454,9 +531,12 @@
   }
   if (stickyIssuesBtn) {
     stickyIssuesBtn.addEventListener('click', function () {
+      activateWorkspaceTab('checks', false);
       applyFilterMode('issues');
       if (controlsBar && typeof controlsBar.scrollIntoView === 'function') {
-        controlsBar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.requestAnimationFrame(function () {
+          controlsBar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
       }
     });
   }
@@ -495,12 +575,94 @@
     }
   }
 
-  // 7. Penalty-Aware What-If Fix Simulator & Print Viva Button
+  // 7. Penalty-Aware What-If Fix Simulator, Live Radar Morph & Print Viva Button
+  const reduceMotionPref =
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const whatIfBody = document.querySelector('#whatif-simulator .whatif-box__body');
   const whatIfScoreEl = document.getElementById('whatif-score');
   const whatIfGradeEl = document.getElementById('whatif-grade');
   const whatIfDebtNote = document.getElementById('whatif-debt-note');
+  const whatIfRadarTag = document.querySelector('[data-whatif-radar-tag]');
   const whatIfChecks = Array.from(document.querySelectorAll('[data-whatif-check]'));
+
+  const radarCard = document.querySelector('[data-radar-interactive="1"]');
+  const radarPoly = radarCard ? radarCard.querySelector('polygon.radar-poly--main') : null;
+  const radarSimTag = radarCard ? radarCard.querySelector('[data-radar-sim-tag]') : null;
+  const radarVertices = radarCard
+    ? Array.from(radarCard.querySelectorAll('.radar-vertex[data-axis-idx]'))
+    : [];
+  let radarAnimId = 0;
+
+  function renderRadarAtPcts(pcts, checkedMods) {
+    if (!radarPoly || radarVertices.length === 0) {
+      return;
+    }
+    const n = radarVertices.length;
+    const pts = [];
+    radarVertices.forEach(function (circle, idx) {
+      const pct = Math.max(0, Math.min(100, pcts[idx] || 0));
+      circle.setAttribute('data-curr-pct', pct.toFixed(1));
+      const angle = -Math.PI / 2 + (2 * Math.PI * idx) / n;
+      const radius = 16 + 80 * (pct / 100);
+      const vx = (160 + radius * Math.cos(angle)).toFixed(1);
+      const vy = (160 + radius * Math.sin(angle)).toFixed(1);
+      circle.setAttribute('cx', vx);
+      circle.setAttribute('cy', vy);
+      pts.push(vx + ',' + vy);
+
+      const modId = circle.getAttribute('data-module-id') || '';
+      const baseSt = circle.getAttribute('data-base-status') || 'info';
+      circle.classList.remove('radar-vertex--pass', 'radar-vertex--warn', 'radar-vertex--fail', 'radar-vertex--info');
+      circle.classList.add('radar-vertex--' + (checkedMods.has(modId) ? 'pass' : baseSt));
+    });
+    radarPoly.setAttribute('points', pts.join(' '));
+  }
+
+  function morphRadar(checkedMods) {
+    if (!radarPoly || radarVertices.length === 0) {
+      return;
+    }
+    if (radarAnimId) {
+      window.cancelAnimationFrame(radarAnimId);
+      radarAnimId = 0;
+    }
+    const isSim = checkedMods.size > 0;
+    if (radarSimTag) radarSimTag.hidden = !isSim;
+    if (whatIfRadarTag) whatIfRadarTag.hidden = !isSim;
+
+    const startPcts = radarVertices.map(function (c) {
+      const curr = parseFloat(c.getAttribute('data-curr-pct') || '');
+      const base = parseFloat(c.getAttribute('data-base-pct') || '0');
+      return isNaN(curr) ? base : curr;
+    });
+    const targetPcts = radarVertices.map(function (c) {
+      const modId = c.getAttribute('data-module-id') || '';
+      const base = parseFloat(c.getAttribute('data-base-pct') || '0');
+      return checkedMods.has(modId) ? 100 : base;
+    });
+
+    if (reduceMotionPref || typeof window.requestAnimationFrame !== 'function') {
+      renderRadarAtPcts(targetPcts, checkedMods);
+      return;
+    }
+
+    const startTs = performance.now();
+    const duration = 220;
+    function step(now) {
+      const t = Math.min(1, (now - startTs) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const framePcts = startPcts.map(function (s, idx) {
+        return s + (targetPcts[idx] - s) * eased;
+      });
+      renderRadarAtPcts(framePcts, checkedMods);
+      if (t < 1) {
+        radarAnimId = window.requestAnimationFrame(step);
+      } else {
+        radarAnimId = 0;
+      }
+    }
+    radarAnimId = window.requestAnimationFrame(step);
+  }
 
   function mapScoreGrade(score) {
     if (score >= 90) return 'A';
@@ -516,9 +678,12 @@
     }
     const rawPenalty = parseInt(whatIfBody.getAttribute('data-raw-penalty') || '0', 10);
     let cleared = 0;
+    const checkedMods = new Set();
     whatIfChecks.forEach(function (cb) {
       if (cb.checked) {
         cleared += parseInt(cb.getAttribute('data-deduction') || '0', 10);
+        const mid = cb.getAttribute('data-module-id');
+        if (mid) checkedMods.add(mid);
       }
     });
     const remainingPenalty = Math.max(0, rawPenalty - cleared);
@@ -541,6 +706,7 @@
           'Toggle fixes below (note: scores clamp at 0/100 whenever total penalty > 100 pts).';
       }
     }
+    morphRadar(checkedMods);
   }
 
   whatIfChecks.forEach(function (cb) {
@@ -601,6 +767,170 @@
         card.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });
+  }
+
+  // 8c. README Markdown Security Badge Copy
+  document.querySelectorAll('[data-copy-badge]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const md = btn.getAttribute('data-copy-badge') || '';
+      copyTextToClipboard(md, btn, null, 'Copied GitHub README Markdown badge!');
+    });
+  });
+
+  // 8d. Ask About This Scan — Deterministic Offline Q&A Helper
+  const qaBox = document.getElementById('scan-qa-box');
+  if (qaBox) {
+    let qaData = null;
+    try {
+      qaData = JSON.parse(qaBox.getAttribute('data-qa-json') || '{}');
+    } catch (_) {
+      qaData = null;
+    }
+
+    if (qaData && (Array.isArray(qaData.presets) || Array.isArray(qaData.modules))) {
+      qaBox.hidden = false;
+      const presetBtns = Array.from(qaBox.querySelectorAll('[data-qa-preset]'));
+      const qaInput = document.getElementById('qa-question-input');
+      const qaAskBtn = document.getElementById('qa-ask-btn');
+      const qaAnswerBox = document.getElementById('qa-answer-box');
+      const qaAnswerText = document.getElementById('qa-answer-text');
+      const qaJumpBtn = document.getElementById('qa-answer-jump');
+
+      function showQaAnswer(answerStr, moduleId) {
+        if (!qaAnswerBox || !qaAnswerText) return;
+        qaAnswerText.textContent = answerStr;
+        qaAnswerBox.hidden = false;
+        if (qaJumpBtn) {
+          if (moduleId && document.getElementById('card-' + moduleId)) {
+            qaJumpBtn.setAttribute('data-target-mod', moduleId);
+            qaJumpBtn.hidden = false;
+          } else {
+            qaJumpBtn.hidden = true;
+          }
+        }
+      }
+
+      presetBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const idx = parseInt(btn.getAttribute('data-qa-preset') || '0', 10);
+          const item = (qaData.presets || [])[idx];
+          presetBtns.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+          if (item) {
+            showQaAnswer(item.answer || '', item.module_id || '');
+          }
+        });
+      });
+
+      function handleCustomQuestion() {
+        if (!qaInput) return;
+        const raw = (qaInput.value || '').trim().toLowerCase();
+        presetBtns.forEach(function (b) { b.classList.remove('is-active'); });
+        if (!raw) {
+          showQaAnswer('Enter a keyword like TLS, CSP, HSTS, cookie, CORS, .env, banner, password, score, or AI.', '');
+          return;
+        }
+        const tokens = raw.split(/[^a-z0-9.]+/).filter(Boolean);
+        const presets = qaData.presets || [];
+        if (tokens.some(function (t) { return t === 'score' || t === 'grade' || t === 'why'; }) && presets[0]) {
+          showQaAnswer(presets[0].answer, presets[0].module_id || '');
+          return;
+        }
+        if (tokens.some(function (t) { return t === 'first' || t === 'urgent' || t === 'priority'; }) && presets[1]) {
+          showQaAnswer(presets[1].answer, presets[1].module_id || '');
+          return;
+        }
+        if (tokens.some(function (t) { return t === 'ai' || t === 'chatgpt' || t === 'cursor' || t === 'flask' || t === 'nginx'; }) && presets[3]) {
+          showQaAnswer(presets[3].answer, '');
+          return;
+        }
+
+        let best = null;
+        let bestScore = 0;
+        (qaData.modules || []).forEach(function (mod) {
+          const hay = [mod.keywords, mod.summary, mod.risk, mod.fix].join(' ').toLowerCase();
+          let hits = 0;
+          tokens.forEach(function (tok) {
+            if (tok.length >= 2 && hay.indexOf(tok) !== -1) {
+              hits += (mod.keywords || '').indexOf(tok) !== -1 ? 3 : 1;
+            }
+          });
+          if (hits > bestScore) {
+            bestScore = hits;
+            best = mod;
+          }
+        });
+
+        if (best && bestScore > 0) {
+          const ptsLabel = best.deduction > 0 ? '-' + best.deduction + ' pts' : '0 pts';
+          const text =
+            best.plain_title + ' [' + best.status + ', ' + ptsLabel + '] — ' +
+            best.summary + ' Consequence: ' + best.risk + ' Recommended action: ' + best.fix;
+          showQaAnswer(text, best.module_id);
+        } else {
+          showQaAnswer(
+            'No matching module keyword found for "' + raw + '". Try asking about TLS, HSTS, CSP, cookies, CORS, .env, server banner, password forms, score, or AI fix prompt.',
+            ''
+          );
+        }
+      }
+
+      if (qaAskBtn) qaAskBtn.addEventListener('click', handleCustomQuestion);
+      if (qaInput) {
+        qaInput.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            handleCustomQuestion();
+          }
+        });
+      }
+      if (qaJumpBtn) {
+        qaJumpBtn.addEventListener('click', function () {
+          const modId = qaJumpBtn.getAttribute('data-target-mod') || '';
+          const card = document.getElementById('card-' + modId);
+          if (card) {
+            activateWorkspaceTab('checks', false);
+            applyFilterMode('all');
+            setCardExpanded(card, true);
+            card.classList.add('is-jump-highlight');
+            window.setTimeout(function () {
+              card.classList.remove('is-jump-highlight');
+            }, 1200);
+            window.requestAnimationFrame(function () {
+              card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }
+        });
+      }
+    }
+  }
+
+  // 8e. Tab 3 "Open Code Fix ->" jump + initial workspace tab setup
+  document.querySelectorAll('[data-open-fix-mod]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const modId = btn.getAttribute('data-open-fix-mod') || '';
+      const card = document.getElementById('card-' + modId);
+      if (!card) return;
+      activateWorkspaceTab('checks', false);
+      applyFilterMode('all');
+      setCardExpanded(card, true);
+      switchCardMode(card, 'fix', false);
+      window.requestAnimationFrame(function () {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  });
+
+  const initHash = window.location.hash || '';
+  if (initHash.startsWith('#card-')) {
+    const initCard = document.getElementById(initHash.slice(1));
+    if (initCard) {
+      activateWorkspaceTab('checks', false);
+      setCardExpanded(initCard, true);
+    } else {
+      activateWorkspaceTab('overview', false);
+    }
+  } else {
+    activateWorkspaceTab('overview', false);
   }
 
   // 9. Smooth Score Count-Up (respects reduced motion; skips 0/100)

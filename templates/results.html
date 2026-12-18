@@ -37,19 +37,46 @@
       </div>
 
       <div class="terminal-card__body">
-        <div class="posture-grid-3col">
-          <div class="score-gauge-card">
+        <div class="posture-header-compact">
+          {% set dial_len = ((scan.score * 75) / 100)|round(2) %}
+          {% set grade_tone = 'pass' if scan.grade in ('A', 'B') else ('warn' if scan.grade in ('C', 'D') else 'fail') %}
+          <div class="score-gauge-card score-gauge-card--{{ grade_tone }}">
             <div class="score-gauge-wrap">
-              <svg class="score-gauge-svg" viewBox="0 0 120 120" width="136" height="136" aria-hidden="true">
-                <circle class="score-gauge__track" cx="60" cy="60" r="50" />
+              <svg class="score-gauge-svg score-gauge-svg--{{ grade_tone }}" viewBox="0 0 120 120" width="148" height="148" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ws-dial-grad-pass" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#10b981"/>
+                    <stop offset="100%" stop-color="#06b6d4"/>
+                  </linearGradient>
+                  <linearGradient id="ws-dial-grad-warn" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#fbbf24"/>
+                    <stop offset="100%" stop-color="#f59e0b"/>
+                  </linearGradient>
+                  <linearGradient id="ws-dial-grad-fail" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#fb7185"/>
+                    <stop offset="100%" stop-color="#ef4444"/>
+                  </linearGradient>
+                </defs>
+                <circle class="score-gauge__ticks" cx="60" cy="60" r="39.5" />
                 <circle
-                  class="score-gauge__fill score-gauge__fill--{{ scan.grade }}"
+                  class="score-gauge__track"
                   cx="60"
                   cy="60"
                   r="50"
                   pathLength="100"
-                  style="--target-score: {{ scan.score }};"
-                  stroke-dasharray="{{ scan.score }} 100"
+                  stroke-dasharray="75 25"
+                  transform="rotate(135 60 60)"
+                />
+                <circle
+                  class="score-gauge__fill score-gauge__fill--{{ scan.grade }} {% if scan.score == 0 %}score-gauge__fill--zero{% endif %}"
+                  cx="60"
+                  cy="60"
+                  r="50"
+                  pathLength="100"
+                  style="--target-score: {{ dial_len }};"
+                  stroke-dasharray="{{ dial_len }} 100"
+                  stroke="url(#ws-dial-grad-{{ grade_tone }})"
+                  transform="rotate(135 60 60)"
                 />
               </svg>
               <div class="grade-badge grade-badge--{{ scan.grade }} grade-badge--overlay" aria-label="Audit grade {{ scan.grade }}">
@@ -57,13 +84,10 @@
                 <span class="grade-badge__label" data-count-target="{{ scan.score }}">{{ scan.score }}/100</span>
               </div>
             </div>
-            <span class="pill-tag {% if scan.score >= 90 %}pill-tag--pass{% elif scan.score >= 60 %}pill-tag--warn{% else %}pill-tag--fail{% endif %}">
+            <span class="dial-status-pill pill-tag pill-tag--{{ grade_tone }}">
+              <span class="dial-status-dot" aria-hidden="true"></span>
               {% if scan.score >= 90 %}HARDENED{% elif scan.score >= 70 %}MODERATE RISK{% else %}EXPOSED{% endif %}
             </span>
-          </div>
-
-          <div class="posture-radar-col">
-            {{ security_radar_svg(radar, title="7-axis security posture") }}
           </div>
 
           <div class="posture-meta-col">
@@ -81,13 +105,17 @@
             {% set pass_pct = ((scan.summary_counts.pass * 100) / total_checks)|round(1) %}
             {% set warn_pct = ((scan.summary_counts.warn * 100) / total_checks)|round(1) %}
             {% set fail_pct = ((scan.summary_counts.fail * 100) / total_checks)|round(1) %}
+            <div class="health-bar-meta">
+              <span>&gt; module_outcomes:</span>
+              <span>{{ scan.summary_counts.pass }} pass &middot; {{ scan.summary_counts.warn }} warn &middot; {{ scan.summary_counts.fail }} fail</span>
+            </div>
             <div
               class="health-bar"
               role="progressbar"
               aria-valuemin="0"
               aria-valuemax="100"
               aria-valuenow="{{ scan.score }}"
-              aria-label="Security score {{ scan.score }} out of 100"
+              aria-label="Module check outcomes: {{ scan.summary_counts.pass }} pass, {{ scan.summary_counts.warn }} warn, {{ scan.summary_counts.fail }} fail"
             >
               {% if scan.summary_counts.pass > 0 %}
               <div class="health-bar__seg health-bar__seg--pass" style="width: {{ pass_pct }}%;" title="{{ scan.summary_counts.pass }} PASS"></div>
@@ -136,137 +164,35 @@
               {% endif %}
               <div class="export-group" role="group" aria-label="Download report formats">
                 <span class="export-group__label">export:</span>
-                <a class="export-btn" href="{{ url_for('download_report_pdf', scan_id=scan.id) }}">PDF</a>
-                <a class="export-btn" href="{{ url_for('download_report_html', scan_id=scan.id) }}">HTML</a>
-                <a class="export-btn" href="{{ url_for('download_report_json', scan_id=scan.id) }}">JSON</a>
+                <a class="export-btn" href="{{ url_for('download_report_pdf', scan_id=scan.id) }}">
+                  <svg class="btn-inline-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                  <span>PDF</span>
+                </a>
+                <a class="export-btn" href="{{ url_for('download_report_html', scan_id=scan.id) }}">
+                  <svg class="btn-inline-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                  <span>HTML</span>
+                </a>
+                <a class="export-btn" href="{{ url_for('download_report_json', scan_id=scan.id) }}">
+                  <svg class="btn-inline-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                  <span>JSON</span>
+                </a>
+                <a class="export-btn" href="{{ url_for('scan_badge_svg', scan_id=scan.id) }}" target="_blank" rel="noopener noreferrer">Badge SVG</a>
+                <button
+                  id="copy-badge-md-btn"
+                  class="export-btn no-print"
+                  type="button"
+                  data-copy-badge="![WebShield Security Audit]({{ request.url_root.rstrip('/') }}{{ url_for('scan_badge_svg', scan_id=scan.id) }})"
+                >
+                  <svg class="btn-inline-svg svg-copy-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="btn-inline-svg svg-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span class="btn-label">README Badge</span>
+                </button>
               </div>
-              <button id="print-viva-btn" class="btn btn--secondary btn--sm no-print" type="button">print viva summary</button>
+              <button id="print-viva-btn" class="btn btn--secondary btn--sm no-print" type="button">print viva</button>
               <a class="btn btn--secondary btn--sm no-print" href="{{ url_for('scan_history') }}">history</a>
             </div>
           </div>
         </div>
-
-        {{ redirect_tls_strip(redirect_chain, tls_snapshot, scan.target_url) }}
-
-        {% if master_ai_prompt %}
-        <div class="ai-prompt-box ai-prompt-box--hero no-print">
-          <div class="ai-prompt-box__head">
-            <div>
-              <div class="ai-prompt-box__eyebrow">&gt; built with AI or unsure where to paste fixes?</div>
-              <strong>Fix All {{ scan.summary_counts.fail + scan.summary_counts.warn }} Issues in 1 Step With Your AI Tool</strong>
-              <p class="ai-prompt-box__sub">
-                Copy this prompt and paste it into ChatGPT, Cursor, Claude, Lovable, Bolt, or Antigravity &mdash; then click <strong>re-scan this url</strong>.
-              </p>
-            </div>
-            <button
-              id="copy-master-ai-btn"
-              class="btn btn--primary"
-              type="button"
-              data-copy-target="master-ai-prompt-text"
-            >
-              [copy all fixes as AI prompt]
-            </button>
-          </div>
-          <details class="ai-prompt-preview">
-            <summary>[preview full AI prompt]</summary>
-            <pre id="master-ai-prompt-text" class="fix-code fix-code--prompt" tabindex="0"><code>{{ master_ai_prompt }}</code></pre>
-          </details>
-        </div>
-        {% endif %}
-
-        {% set fixable_cards = ordered_cards|selectattr('score_deduction', 'gt', 0)|list %}
-        {% if fixable_cards %}
-        <details id="whatif-simulator" class="whatif-box no-print">
-          <summary class="whatif-box__summary">
-            <span>&gt; what-if_fix_simulator // preview score recovery before editing code</span>
-            <span class="pill-tag">Raw Penalty Debt: -{{ raw_penalty_sum }} pts</span>
-          </summary>
-          <div class="whatif-box__body" data-raw-penalty="{{ raw_penalty_sum }}" data-base-score="{{ scan.score }}">
-            <div class="whatif-result">
-              <span>Simulated Score: <strong id="whatif-score">{{ scan.score }}/100</strong> (<strong id="whatif-grade">Grade {{ scan.grade }}</strong>)</span>
-              <span id="whatif-debt-note" class="whatif-debt-note">
-                Toggle fixes below (note: scores clamp at 0/100 whenever total penalty &gt; 100 pts).
-              </span>
-            </div>
-            <div class="whatif-checks">
-              {% for fc in fixable_cards %}
-              <label class="whatif-chip">
-                <input type="checkbox" data-whatif-check="1" data-deduction="{{ fc.score_deduction }}">
-                <span>Fix {{ fc.module_id[:2] }} {{ fc.module_name }} (+{{ fc.score_deduction }} penalty cleared)</span>
-              </label>
-              {% endfor %}
-            </div>
-          </div>
-        </details>
-        {% endif %}
-
-        {% if top_priorities %}
-        <div class="priorities-visual-grid">
-          <div class="priorities-box">
-            <div class="priorities-box__title">&gt; top priorities to fix first</div>
-            <ol class="priorities-list">
-              {% for p in top_priorities %}
-              <li>
-                <a class="priorities-link" href="#card-{{ p.module_id }}">
-                  <span class="pill-tag pill-tag--{{ 'fail' if p.severity == 'High' else 'warn' }}">{{ p.severity }} (-{{ p.score_deduction }} pts)</span>
-                  <strong>{{ p.action }}</strong>
-                  <span class="priorities-mod">({{ p.module_name }})</span>
-                </a>
-              </li>
-              {% endfor %}
-            </ol>
-          </div>
-          {% if priority_quadrant %}
-          <div class="priorities-quadrant-col no-print">
-            {{ priority_quadrant_svg(priority_quadrant) }}
-          </div>
-          {% endif %}
-        </div>
-        {% endif %}
-
-        <details class="scorecard-drawer">
-          <summary class="scorecard-drawer__summary">
-            <span class="scorecard-drawer__left">
-              <span class="audit-triangle" aria-hidden="true">&#9656;</span>
-              <span>&gt; 7-check_scorecard // click triangle to expand table</span>
-            </span>
-            <span class="pill-tag">[{{ scan.results|length }} CHECKS]</span>
-          </summary>
-          <div class="scorecard-wrap" aria-label="7-check executive scorecard">
-            <table class="scorecard-table">
-            <thead>
-              <tr>
-                <th>check</th>
-                <th>owasp</th>
-                <th>status</th>
-                <th>impact</th>
-                <th>verdict</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for item in scan.results %}
-              <tr>
-                <td data-label="check">
-                  <a class="scorecard-link" href="#card-{{ item.module_id }}">
-                    {{ item.module_id[:2] }} &middot; {{ item.module_name }}
-                  </a>
-                </td>
-                <td data-label="owasp">
-                  <span class="scorecard-owasp" title="{{ item.owasp_category }}">{{ item.short_owasp }}</span>
-                </td>
-                <td data-label="status">
-                  <span class="pill-tag pill-tag--{{ item.status|lower }}">[{{ item.status }}]</span>
-                </td>
-                <td data-label="impact" class="scorecard-impact">
-                  {% if item.score_deduction > 0 %}-{{ item.score_deduction }} pts{% else %}0 pts{% endif %}
-                </td>
-                <td data-label="verdict" class="scorecard-verdict">{{ item.summary }}</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-          </div>
-        </details>
       </div>
     </div>
   </section>
@@ -282,7 +208,11 @@
       </div>
       <div class="results-sticky-bar__actions">
         {% if master_ai_prompt %}
-        <button class="mini-btn" type="button" data-copy-target="master-ai-prompt-text">[copy AI prompt]</button>
+        <button class="mini-btn" type="button" data-copy-target="master-ai-prompt-text">
+          <svg class="btn-inline-svg svg-copy-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg class="btn-inline-svg svg-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span class="btn-label">[copy AI prompt]</span>
+        </button>
         {% endif %}
         <button class="mini-btn" type="button" data-sticky-issues-btn="1">[issues only]</button>
         <a class="mini-btn" href="#results-summary-section">[summary]</a>
@@ -290,56 +220,211 @@
     </div>
   </div>
 
-  {# 2. GLOBAL CONTROLS BAR #}
-  <section id="results-controls" class="controls-bar terminal-card no-print" aria-label="Results view and target stack controls">
-    <div class="controls-bar__row">
-      <div class="controls-group">
-        <span class="controls-label">&gt; view:</span>
-        <button id="filter-all-btn" class="ctrl-pill is-active" type="button" data-filter-mode="all">
-          All Checks ({{ scan.results|length }})
-        </button>
-        {% set issue_count = (scan.summary_counts.fail + scan.summary_counts.warn) %}
-        <button id="filter-issues-btn" class="ctrl-pill" type="button" data-filter-mode="issues">
-          Issues Only ({{ issue_count }})
-        </button>
-        <button id="expand-all-cards-btn" class="mini-btn" type="button" hidden>[expand all]</button>
-        <button id="collapse-all-cards-btn" class="mini-btn" type="button" hidden>[collapse all]</button>
+  {# 4-TAB WORKSPACE NAVIGATION BAR #}
+  {% set issue_count = (scan.summary_counts.fail + scan.summary_counts.warn) %}
+  {% set fixable_cards = ordered_cards|selectattr('score_deduction', 'gt', 0)|list %}
+  <nav id="results-workspace-tabs" class="ws-tabs no-print" role="tablist" aria-label="Audit report workspace sections">
+    <button
+      id="ws-tab-overview"
+      class="ws-tab is-active"
+      type="button"
+      role="tab"
+      data-ws-tab="overview"
+      aria-selected="true"
+      aria-controls="ws-pane-overview"
+    >
+      <span class="ws-tab__num">01</span> Overview
+    </button>
+    <button
+      id="ws-tab-checks"
+      class="ws-tab"
+      type="button"
+      role="tab"
+      data-ws-tab="checks"
+      aria-selected="false"
+      aria-controls="ws-pane-checks"
+    >
+      <span class="ws-tab__num">02</span> Checks ({{ scan.results|length }}{% if issue_count %} · {{ issue_count }} issues{% endif %})
+    </button>
+    <button
+      id="ws-tab-fix"
+      class="ws-tab"
+      type="button"
+      role="tab"
+      data-ws-tab="fix"
+      aria-selected="false"
+      aria-controls="ws-pane-fix"
+    >
+      <span class="ws-tab__num">03</span> Fix &amp; Simulate
+    </button>
+    <button
+      id="ws-tab-qa"
+      class="ws-tab"
+      type="button"
+      role="tab"
+      data-ws-tab="qa"
+      aria-selected="false"
+      aria-controls="ws-pane-qa"
+    >
+      <span class="ws-tab__num">04</span> Q&amp;A &amp; CLI
+    </button>
+  </nav>
+
+  {# TAB 1: OVERVIEW (1-SCREEN CLARITY) #}
+  <section id="ws-pane-overview" class="ws-pane" data-ws-pane="overview" role="tabpanel" aria-labelledby="ws-tab-overview">
+    {% if analyst_verdict %}
+    <div class="analyst-verdict-card analyst-verdict-card--{{ analyst_verdict.tone }}">
+      <div class="analyst-verdict-card__head">
+        <span class="analyst-verdict-card__eyebrow">&gt; audit_analyst // plain-English verdict</span>
+        <span class="pill-tag pill-tag--{{ analyst_verdict.tone }}">SCAN #{{ scan.id }} · {{ scan.score }}/100</span>
+      </div>
+      <strong class="analyst-verdict-card__title">{{ analyst_verdict.headline }}</strong>
+      <p class="analyst-verdict-card__body">{{ analyst_verdict.summary }}</p>
+    </div>
+    {% endif %}
+
+    {{ redirect_tls_strip(redirect_chain, tls_snapshot, scan.target_url) }}
+
+    <div class="overview-visual-grid">
+      <div id="overview-radar-slot" class="overview-radar-slot">
+        {{ security_radar_svg(radar, title="7-axis security posture") }}
       </div>
 
-      <div class="controls-group">
-        <span class="controls-label">&gt; mode:</span>
-        <button id="audience-simple-btn" class="ctrl-pill" type="button" data-audience-mode="simple" aria-pressed="false">
-          Non-Technical View
-        </button>
-        <button id="audience-tech-btn" class="ctrl-pill is-active" type="button" data-audience-mode="technical" aria-pressed="true">
-          Technical View
-        </button>
-      </div>
-
-      <div class="controls-group">
-        <span class="controls-label">&gt; your stack:</span>
-        <div class="global-stack-pills" role="group" aria-label="Choose your server or framework stack">
-          {% for stack in stacks %}
-          <button
-            class="ctrl-pill"
-            type="button"
-            data-global-stack="{{ stack }}"
-          >
-            {{ stack_labels.get(stack, stack) }}
-          </button>
-          {% endfor %}
+      <div class="overview-right-col">
+        {% if priority_quadrant %}
+        <div class="priorities-quadrant-col no-print">
+          {{ priority_quadrant_svg(priority_quadrant) }}
         </div>
+        {% endif %}
+
+        {% if top_priorities %}
+        <div class="priorities-box">
+          <div class="priorities-box__title">&gt; top priorities to fix first (click to inspect)</div>
+          <ol class="priorities-list">
+            {% for p in top_priorities %}
+            <li>
+              <a class="priorities-link" href="#card-{{ p.module_id }}">
+                <span class="pill-tag pill-tag--{{ 'fail' if p.severity == 'High' else 'warn' }}">{{ p.severity }} (-{{ p.score_deduction }} pts)</span>
+                <strong>{{ p.action }}</strong>
+                <span class="priorities-mod">({{ p.module_name }})</span>
+              </a>
+            </li>
+            {% endfor %}
+          </ol>
+        </div>
+        {% endif %}
       </div>
     </div>
-    <p id="global-stack-tip" class="controls-bar__tip" data-stack-guides="{{ stack_guide|tojson|forceescape }}">
-      Pick your <strong>1 stack</strong> below (Nginx/Apache for servers; Express.js/Flask for code), OR use <strong>Copy AI Fix Prompt</strong> if you built with AI / Next.js / Vercel.
-    </p>
+
+    <div class="overview-triage-strip no-print" aria-label="Quick module jump pills">
+      <span class="overview-triage-strip__label">&gt; all 7 checks (01 &rarr; 07, click any to inspect):</span>
+      <div class="overview-triage-pills">
+        {% for item in scan.results %}
+        <a class="ctrl-pill triage-chip triage-chip--{{ item.status|lower }}" href="#card-{{ item.module_id }}">
+          {{ item.module_id[:2] }} {{ item.module_name.replace(',', '').split(' ')[0] }}
+          <span>[{{ item.status }}{% if item.score_deduction > 0 %} -{{ item.score_deduction }}{% endif %}]</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+
+    <details class="scorecard-drawer">
+      <summary class="scorecard-drawer__summary">
+        <span class="scorecard-drawer__left">
+          <span class="audit-triangle" aria-hidden="true">&#9656;</span>
+          <span>&gt; 7-check_scorecard // click triangle to expand full table</span>
+        </span>
+        <span class="pill-tag">[{{ scan.results|length }} CHECKS]</span>
+      </summary>
+      <div class="scorecard-wrap" aria-label="7-check executive scorecard">
+        <table class="scorecard-table">
+          <thead>
+            <tr>
+              <th>check</th>
+              <th>owasp</th>
+              <th>status</th>
+              <th>impact</th>
+              <th>verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in scan.results %}
+            <tr>
+              <td data-label="check">
+                <a class="scorecard-link" href="#card-{{ item.module_id }}">
+                  {{ item.module_id[:2] }} &middot; {{ item.module_name }}
+                </a>
+              </td>
+              <td data-label="owasp">
+                <span class="scorecard-owasp" title="{{ item.owasp_category }}">{{ item.short_owasp }}</span>
+              </td>
+              <td data-label="status">
+                <span class="pill-tag pill-tag--{{ item.status|lower }}">[{{ item.status }}]</span>
+              </td>
+              <td data-label="impact" class="scorecard-impact">
+                {% if item.score_deduction > 0 %}-{{ item.score_deduction }} pts{% else %}0 pts{% endif %}
+              </td>
+              <td data-label="verdict" class="scorecard-verdict">{{ item.summary }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
   </section>
 
-  <div id="copy-live-region" class="sr-only" aria-live="polite"></div>
+  {# TAB 2: DETAILED 7-CHECK INSPECTOR #}
+  <section id="ws-pane-checks" class="ws-pane" data-ws-pane="checks" role="tabpanel" aria-labelledby="ws-tab-checks">
+    <section id="results-controls" class="controls-bar terminal-card no-print" aria-label="Results view and target stack controls">
+      <div class="controls-bar__row">
+        <div class="controls-group">
+          <span class="controls-label">&gt; view:</span>
+          <button id="filter-all-btn" class="ctrl-pill is-active" type="button" data-filter-mode="all">
+            All Checks ({{ scan.results|length }})
+          </button>
+          <button id="filter-issues-btn" class="ctrl-pill" type="button" data-filter-mode="issues">
+            Issues Only ({{ issue_count }})
+          </button>
+          <button id="expand-all-cards-btn" class="mini-btn" type="button" hidden>[expand all]</button>
+          <button id="collapse-all-cards-btn" class="mini-btn" type="button" hidden>[collapse all]</button>
+        </div>
 
-  {# 3. 4C WORKSPACE: STICKY LEFT SEVERITY OUTLINE + VISUAL RIGHT MODULE CARDS #}
-  <div class="results-workspace">
+        <div class="controls-group">
+          <span class="controls-label">&gt; mode:</span>
+          <button id="audience-simple-btn" class="ctrl-pill" type="button" data-audience-mode="simple" aria-pressed="false">
+            Non-Technical View
+          </button>
+          <button id="audience-tech-btn" class="ctrl-pill is-active" type="button" data-audience-mode="technical" aria-pressed="true">
+            Technical View
+          </button>
+          <button id="audience-terminal-btn" class="ctrl-pill" type="button" data-audience-mode="terminal" aria-pressed="false">
+            Terminal View
+          </button>
+        </div>
+
+        <div class="controls-group">
+          <span class="controls-label">&gt; your stack:</span>
+          <div class="global-stack-pills" role="group" aria-label="Choose your server or framework stack">
+            {% for stack in stacks %}
+            <button
+              class="ctrl-pill"
+              type="button"
+              data-global-stack="{{ stack }}"
+            >
+              {{ stack_labels.get(stack, stack) }}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <p id="global-stack-tip" class="controls-bar__tip" data-stack-guides="{{ stack_guide|tojson|forceescape }}">
+        Pick your <strong>1 stack</strong> below (Nginx/Apache for servers; Express.js/Flask for code), OR use <strong>Copy AI Fix Prompt</strong> inside Fix &amp; Simulate.
+      </p>
+    </section>
+
+    <div id="copy-live-region" class="sr-only" aria-live="polite"></div>
+
+    <div class="results-workspace">
     <aside class="severity-rail no-print" aria-label="Quick module triage index">
       <div class="severity-rail__title">&gt; triage_outline</div>
       <nav class="severity-rail__nav">
@@ -509,9 +594,145 @@
       </article>
       {% endfor %}
     </section>
-  </div>
+    </div>
+  </section>
 
-  <div class="action-row no-print" style="margin-top: 2rem;">
+  {# TAB 3: FIX & SIMULATE (LIVE RADAR + WHAT-IF + AI PROMPT + STACK JUMPS) #}
+  <section id="ws-pane-fix" class="ws-pane" data-ws-pane="fix" role="tabpanel" aria-labelledby="ws-tab-fix">
+    {% if master_ai_prompt %}
+    <div class="ai-prompt-box ai-prompt-box--hero no-print">
+      <div class="ai-prompt-box__head">
+        <div>
+          <div class="ai-prompt-box__eyebrow">&gt; built with AI or unsure where to paste fixes?</div>
+          <strong>Fix All {{ issue_count }} Issues in 1 Step With Your AI Tool</strong>
+          <p class="ai-prompt-box__sub">
+            Copy this prompt and paste it into ChatGPT, Cursor, Claude, Lovable, Bolt, or Antigravity &mdash; then click <strong>re-scan this url</strong>.
+          </p>
+        </div>
+        <button
+          id="copy-master-ai-btn"
+          class="btn btn--primary"
+          type="button"
+          data-copy-target="master-ai-prompt-text"
+        >
+          <svg class="btn-inline-svg svg-copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg class="btn-inline-svg svg-check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span class="btn-label">[copy all fixes as AI prompt]</span>
+        </button>
+      </div>
+      <details class="ai-prompt-preview">
+        <summary>[preview full AI prompt]</summary>
+        <pre id="master-ai-prompt-text" class="fix-code fix-code--prompt" tabindex="0"><code>{{ master_ai_prompt }}</code></pre>
+      </details>
+    </div>
+    {% endif %}
+
+    {% if fixable_cards %}
+    <div class="fix-sim-grid">
+      <div id="simulate-radar-slot" class="simulate-radar-slot"></div>
+      <details id="whatif-simulator" class="whatif-box no-print" open>
+        <summary class="whatif-box__summary">
+          <span>&gt; what-if_fix_simulator // preview score &amp; radar recovery live</span>
+          <span class="pill-tag">Raw Penalty Debt: -{{ raw_penalty_sum }} pts</span>
+        </summary>
+        <div class="whatif-box__body" data-raw-penalty="{{ raw_penalty_sum }}" data-base-score="{{ scan.score }}">
+          <div class="whatif-result">
+            <span>Simulated Score: <strong id="whatif-score">{{ scan.score }}/100</strong> (<strong id="whatif-grade">Grade {{ scan.grade }}</strong>) <span class="pill-tag pill-tag--pass" data-whatif-radar-tag hidden>Radar Live</span></span>
+            <span id="whatif-debt-note" class="whatif-debt-note">
+              Toggle fixes below (scores clamp at 0/100 whenever total penalty &gt; 100 pts).
+            </span>
+          </div>
+          <div class="whatif-checks">
+            {% for fc in fixable_cards %}
+            <label class="whatif-chip">
+              <input type="checkbox" data-whatif-check="1" data-module-id="{{ fc.module_id }}" data-deduction="{{ fc.score_deduction }}">
+              <span>Fix {{ fc.module_id[:2] }} {{ fc.module_name }} (+{{ fc.score_deduction }} penalty cleared)</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="fix-jump-list no-print">
+      <div class="audit-block-title">&gt; jump straight to Nginx / Apache / Express / Flask code snippets</div>
+      <div class="fix-jump-grid">
+        {% for fc in fixable_cards %}
+        <div class="fix-jump-row">
+          <div>
+            <span class="pill-tag pill-tag--{{ fc.status|lower }}">[{{ fc.status }} -{{ fc.score_deduction }} pts]</span>
+            <strong>{{ fc.plain_title }}</strong>
+          </div>
+          <button type="button" class="mini-btn" data-open-fix-mod="{{ fc.module_id }}">[open code fix &rarr;]</button>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <div class="terminal-card">
+      <div class="terminal-card__body">
+        <strong>All 7 audited categories passed cleanly — zero code fixes needed!</strong>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  {# TAB 4: Q&A & LINUX CLI OUTPUT #}
+  <section id="ws-pane-qa" class="ws-pane" data-ws-pane="qa" role="tabpanel" aria-labelledby="ws-tab-qa">
+    {% if qa_data %}
+    <div id="scan-qa-box" class="scan-qa-box no-print" data-qa-json="{{ qa_data|tojson|forceescape }}" hidden>
+      <div class="scan-qa-box__head">
+        <span class="scan-qa-box__title">&gt; ask_about_this_scan // verified answers from this report</span>
+      </div>
+      <div class="scan-qa-chips">
+        {% for pq in qa_data.presets %}
+        <button type="button" class="ctrl-pill" data-qa-preset="{{ loop.index0 }}">{{ pq.label }}</button>
+        {% endfor %}
+      </div>
+      <div class="scan-qa-form">
+        <label class="sr-only" for="qa-question-input">Ask a question about this scan report</label>
+        <input
+          id="qa-question-input"
+          class="url-input scan-qa-input"
+          type="text"
+          placeholder="Ask about HSTS, cookies, TLS, Flask, or what happens if skipped..."
+          autocomplete="off"
+        >
+        <button id="qa-ask-btn" class="mini-btn" type="button">[ask]</button>
+      </div>
+      <div id="qa-answer-box" class="scan-qa-answer" hidden>
+        <p id="qa-answer-text" class="scan-qa-answer__text"></p>
+        <button id="qa-answer-jump" class="mini-btn" type="button" hidden>[open module &rarr;]</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <section id="terminal-cli-view" class="terminal-card terminal-cli-card no-print" aria-label="Linux CLI terminal output">
+      <div class="terminal-card__bar">
+        <span class="terminal-card__title terminal-bar-linux">
+          <span class="term-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span>webshield@cli:~/audit-{{ scan.id }}</span>
+        </span>
+        <button class="mini-btn" type="button" data-copy-target="terminal-cli-pre">
+          <svg class="btn-inline-svg svg-copy-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg class="btn-inline-svg svg-check-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span class="btn-label">[copy CLI output]</span>
+        </button>
+      </div>
+      <div class="terminal-card__body terminal-cli-card__body">
+        <pre id="terminal-cli-pre" class="terminal-cli-pre" tabindex="0"><code><span class="cli-cmd">$ webshield audit {{ scan.target_url }} --owasp 2025 --max-req 20</span>
+<span class="cli-meta">[info] ssrf_guard: ok | timestamp: {{ scan.created_at }} | modules: {{ scan.results|length }}</span>
+{% for item in scan.results %}
+<span class="cli-head cli-head--{{ item.status|lower }}">[{{ item.status }}] {{ item.module_id }} ({{ item.short_owasp }}, {% if item.score_deduction > 0 %}-{{ item.score_deduction }}{% else %}0{% endif %} pts) — {{ item.summary }}</span>
+{% for f in item.findings[:3] %}  - {{ f }}
+{% endfor %}{% if item.remediation %}  * fix: {{ item.remediation[0] }}
+{% endif %}
+{% endfor %}<span class="cli-summary">RESULT: {{ scan.score }}/100 [GRADE {{ scan.grade }}] | PASS={{ scan.summary_counts.pass }} WARN={{ scan.summary_counts.warn }} FAIL={{ scan.summary_counts.fail }} | RAW_DEBT=-{{ raw_penalty_sum }} | EXIT_CODE={{ 0 if scan.score >= 70 else 1 }}</span></code></pre>
+      </div>
+    </section>
+  </section>
+
+  <div class="action-row no-print" style="margin-top: 1.75rem;">
     <a class="btn btn--primary" href="{{ url_for('index') }}">run another audit</a>
     <a class="btn btn--secondary" href="{{ url_for('index') }}#demo-actions">test offline demos</a>
     <a class="btn btn--secondary" href="{{ url_for('download_report_pdf', scan_id=scan.id) }}">download pdf</a>

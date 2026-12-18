@@ -24,8 +24,16 @@
     var btn = document.getElementById('theme-toggle-btn');
     if (btn) {
       var isLight = theme === 'light';
-      btn.textContent = isLight ? 'Dark Mode' : 'Light Mode';
+      var nextLabel = isLight ? 'Dark Mode' : 'Light Mode';
+      var labelEl = btn.querySelector('.theme-toggle-label');
+      if (labelEl) {
+        labelEl.textContent = nextLabel;
+      } else {
+        btn.textContent = nextLabel;
+      }
       btn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+      btn.setAttribute('aria-label', 'Switch to ' + nextLabel);
+      btn.setAttribute('title', 'Switch to ' + nextLabel);
     }
   }
 

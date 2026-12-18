@@ -44,8 +44,12 @@
           <div class="field-group">
             <label class="field-label" for="target-url-input">&gt; target_url</label>
             <div class="url-row">
-              <div id="url-input-wrap" class="url-input-wrap">
-                <span class="url-input-wrap__prefix" aria-hidden="true">&gt;_</span>
+              <div id="url-input-wrap" class="url-input-wrap url-pill-bar">
+                <span class="url-input-wrap__prefix" aria-hidden="true">
+                  <span class="prefix-prompt">&gt;_</span>
+                  <svg class="prefix-lock prefix-lock--https" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <svg class="prefix-lock prefix-lock--http" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+                </span>
                 <input
                   id="target-url-input"
                   class="url-input"
@@ -57,10 +61,22 @@
                   spellcheck="false"
                   required
                 >
+                <button
+                  type="button"
+                  id="target-url-clear"
+                  class="url-clear-btn"
+                  data-clear-input="target-url-input"
+                  aria-label="Clear target URL"
+                  hidden
+                >&times;</button>
+                <button id="run-audit-btn" class="btn btn--primary url-pill-bar__btn" type="submit">
+                  <svg class="btn-inline-svg btn-hide-on-load" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3 4 6.5V12c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6.5L12 3Z"/>
+                    <circle cx="12" cy="12" r="2.2"/>
+                  </svg>
+                  <span class="btn-label">run security audit</span>
+                </button>
               </div>
-              <button id="run-audit-btn" class="btn btn--primary" type="submit">
-                run security audit
-              </button>
             </div>
             <p class="field-hint">
               Public HTTP/HTTPS URLs only (private &amp; metadata IPs are SSRF-blocked).
@@ -92,6 +108,78 @@
             learn 7 checks
           </a>
         </div>
+
+        <div class="scan-card-repo-switch">
+          <span>Checking source code instead?</span>
+          <a class="mini-btn" href="{{ url_for('repo_audit') }}">
+            [Scan a GitHub Repo for .env &amp; API keys &rarr;]
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="live-console" class="terminal-card live-console" aria-live="polite" hidden>
+    <div class="terminal-card__bar">
+      <span class="terminal-card__title terminal-bar-linux">
+        <span class="term-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>webshield@audit:~/stream</span>
+      </span>
+      <div class="summary-bar-tags">
+        <button id="live-hold-btn" class="mini-btn" type="button" hidden>[pin console]</button>
+        <span id="live-status-tag" class="pill-tag pill-tag--warn">[RUNNING]</span>
+      </div>
+    </div>
+    <div class="terminal-card__body">
+      <div class="live-header-row">
+        <span id="live-target-display" class="live-target">&gt; target: -</span>
+        <span id="live-counter" class="live-counter">0/7 checks &middot; 0% &middot; requests 0/20 &middot; 00:00.0</span>
+      </div>
+
+      <div class="live-budget-wrap" aria-label="Request budget monitor">
+        <div class="live-budget-head">
+          <span>&gt; request_budget_cap</span>
+          <span id="live-budget-label">0 / 20 requests</span>
+        </div>
+        <div class="live-budget-track">
+          <div id="live-budget-fill" class="live-budget-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div id="live-pipeline" class="live-pipeline" aria-label="Live audit pipeline progression">
+        <div class="pipeline-node pipeline-node--done" data-pipeline-guard="1">
+          <span class="pipeline-node__dot" aria-hidden="true"></span>
+          <span>SSRF Guard</span>
+        </div>
+        {% for mod in modules %}
+        <div class="pipeline-node" data-pipeline="{{ mod.module_id }}">
+          <span class="pipeline-node__dot" aria-hidden="true"></span>
+          <span>{{ mod.module_id[:2] }} {{ mod.module_name.replace(',', '').split(' ')[0] }}</span>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div id="live-announcer" class="sr-only" aria-live="polite"></div>
+
+      <div class="segment-grid" aria-label="Audit module progress">
+        {% for mod in modules %}
+        <div class="segment-item" data-segment="{{ mod.module_id }}">
+          <span class="segment-item__state">[..]</span>
+          <span class="segment-item__name">{{ mod.module_id[:2] }} {{ mod.module_name }}</span>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="live-log-wrap">
+        <div id="live-log-pane" class="live-log-pane" tabindex="0" aria-label="Live audit stream log"></div>
+        <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden>
+          &darr; jump to latest
+        </button>
+      </div>
+
+      <div id="live-status-banner" class="live-status-banner" hidden>
+        <span id="live-status-banner-text"></span>
+        <div id="live-status-banner-action" class="live-status-banner__actions"></div>
       </div>
     </div>
   </section>
@@ -99,6 +187,18 @@
   <section class="showcase-banner" aria-label="Visual overview and built-in offline benchmark">
     <div class="terminal-card showcase-banner__card">
       <div id="hero-visual-frame" class="visual-frame visual-frame--compact">
+        <div class="hero-ambient-radar" aria-hidden="true">
+          <svg class="hero-radar-sweep" viewBox="0 0 120 120">
+            <defs>
+              <linearGradient id="ws-radar-sweep-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/>
+                <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(16,185,129,0.16)" stroke-width="1"/>
+            <path d="M60 60 L60 8 A52 52 0 0 1 105 34 Z" fill="url(#ws-radar-sweep-grad)"/>
+          </svg>
+        </div>
         <div class="scan-laser-line" aria-hidden="true"></div>
         <div id="hero-reticle" class="hero-reticle" aria-hidden="true" hidden>
           <svg class="reticle-ring" viewBox="0 0 120 120" width="96" height="96">
@@ -118,6 +218,10 @@
           height="720"
           alt="WebShield glass security shield passively inspecting HTTPS encryption, HTTP headers, session cookies, and forms"
         >
+        <span class="hero-visual-badge" aria-hidden="true">
+          <span class="hero-visual-badge__dot"></span>
+          PASSIVE ENGINE READY
+        </span>
       </div>
 
       <div class="showcase-banner__content">
@@ -161,68 +265,20 @@
   </section>
 </div>
 
-<section id="live-console" class="terminal-card live-console" aria-live="polite" hidden>
-  <div class="terminal-card__bar">
-    <span class="terminal-card__title">
-      <span class="prompt-arrow">&gt;</span>scanner/live_stream
-    </span>
-    <span id="live-status-tag" class="pill-tag pill-tag--warn">[RUNNING]</span>
-  </div>
-  <div class="terminal-card__body">
-    <div class="live-header-row">
-      <span id="live-target-display" class="live-target">&gt; target: -</span>
-      <span id="live-counter" class="live-counter">0/7 checks · 0% · requests 0/20 · 00:00.0</span>
-    </div>
-
-    <div class="live-budget-wrap" aria-label="Request budget monitor">
-      <div class="live-budget-head">
-        <span>&gt; request_budget_cap</span>
-        <span id="live-budget-label">0 / 20 requests</span>
-      </div>
-      <div class="live-budget-track">
-        <div id="live-budget-fill" class="live-budget-fill" style="width: 0%;"></div>
-      </div>
-    </div>
-
-    <div id="live-pipeline" class="live-pipeline" aria-label="Live audit pipeline progression">
-      <div class="pipeline-node pipeline-node--done" data-pipeline-guard="1">
-        <span class="pipeline-node__dot" aria-hidden="true"></span>
-        <span>SSRF Guard</span>
-      </div>
-      {% for mod in modules %}
-      <div class="pipeline-node" data-pipeline="{{ mod.module_id }}">
-        <span class="pipeline-node__dot" aria-hidden="true"></span>
-        <span>{{ mod.module_id[:2] }} {{ mod.module_name.replace(',', '').split(' ')[0] }}</span>
-      </div>
-      {% endfor %}
-    </div>
-
-    <div id="live-announcer" class="sr-only" aria-live="polite"></div>
-
-    <div class="segment-grid" aria-label="Audit module progress">
-      {% for mod in modules %}
-      <div class="segment-item" data-segment="{{ mod.module_id }}">
-        <span class="segment-item__state">[..]</span>
-        <span class="segment-item__name">{{ mod.module_id[:2] }} {{ mod.module_name }}</span>
-      </div>
-      {% endfor %}
-    </div>
-
-    <div class="live-log-wrap">
-      <div id="live-log-pane" class="live-log-pane" tabindex="0" aria-label="Live audit stream log"></div>
-      <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden>
-        &darr; jump to latest
-      </button>
-    </div>
-
-    <div id="live-status-banner" class="live-status-banner" hidden>
-      <span id="live-status-banner-text"></span>
-      <a id="live-status-banner-action" class="btn btn--primary btn--sm" href="#" hidden>view full report</a>
-    </div>
-  </div>
-</section>
-
 <!-- showcase steps moved into showcase-banner above -->
+
+<section class="scope-strip" aria-label="WebShield test scope and capabilities summary">
+  <div class="scope-strip__metrics">
+    <span class="scope-strip__item"><strong>7</strong> Web Modules</span>
+    <span class="scope-strip__sep" aria-hidden="true">&middot;</span>
+    <span class="scope-strip__item"><strong>31</strong> Issue Rules</span>
+    <span class="scope-strip__sep" aria-hidden="true">&middot;</span>
+    <span class="scope-strip__item"><strong>6</strong> OWASP 2025 Categories</span>
+    <span class="scope-strip__sep" aria-hidden="true">&middot;</span>
+    <span class="scope-strip__item"><strong>GitHub</strong> Secret Guard</span>
+  </div>
+  <a class="mini-btn" href="{{ url_for('about_project') }}">[tests, scope &amp; pros/limits &rarr;]</a>
+</section>
 
 <section class="bento-section" aria-labelledby="bento-heading">
   <div class="bento-section__head">
@@ -276,6 +332,32 @@
       <p>{{ mod.description }}</p>
     </article>
     {% endfor %}
+
+    <article class="bento-card bento-card--module">
+      <div class="bento-card__top">
+        <span class="pill-tag pill-tag--pass">CODE GUARD</span>
+        <span class="bento-owasp">GITHUB REPOS</span>
+      </div>
+      <h3>
+        <a class="bento-module-link" href="{{ url_for('repo_audit') }}">
+          GitHub Repo .env &amp; Key Check
+        </a>
+      </h3>
+      <p>Scan public repositories for committed <code>.env</code> files, private keys, and active AI tokens with mandatory masking.</p>
+    </article>
+
+    <article class="bento-card bento-card--module">
+      <div class="bento-card__top">
+        <span class="pill-tag">SCOPE MATRIX</span>
+        <span class="bento-owasp">6/10 OWASP</span>
+      </div>
+      <h3>
+        <a class="bento-module-link" href="{{ url_for('about_project') }}">
+          Visual Architecture &amp; Honest Limits
+        </a>
+      </h3>
+      <p>Explore the 3D execution diagram, interactive OWASP heatmap, and read-only safety boundaries.</p>
+    </article>
   </div>
 </section>
 {% endblock %}

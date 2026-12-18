@@ -271,6 +271,7 @@ a:hover {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   overflow: hidden;
+  overflow: clip;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -686,9 +687,10 @@ a:hover {
 
 .score-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.45rem 0.85rem;
   margin-bottom: 0.5rem;
 }
 

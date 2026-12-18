@@ -1,0 +1,427 @@
+{% extends "base.html" %}
+
+{% block title %}About, Architecture & Visual Scope — WebShield v2.0{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/about_showcase.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="about-scroll-progress" aria-hidden="true"></div>
+
+<div class="about-showcase">
+  <!-- Section 1: Cinematic Split 3D Hero -->
+  <section class="about-hero-split reveal-on-scroll" aria-labelledby="about-hero-heading">
+    <div class="about-hero-copy">
+      <span class="hero__eyebrow about-eyebrow">&gt; system/architecture // secops visual console</span>
+      <h1 id="about-hero-heading" class="hero__heading about-hero__title">
+        Non-Intrusive Web &amp; Repo Security Architecture
+      </h1>
+      <p class="about-hero__lead">
+        Two passive security engines built for zero exploit harm, automatic secret redaction, and instant visual clarity across Dark and Light displays.
+      </p>
+
+      <ul class="about-hero-pills" aria-label="Core engineering guarantees">
+        <li class="about-pill about-pill--emerald">Read-Only Probes</li>
+        <li class="about-pill about-pill--cyan">SSRF Guarded</li>
+        <li class="about-pill about-pill--violet">Auto-Masked Secrets</li>
+        <li class="about-pill about-pill--amber">{{ stats.max_requests }}-Req Cap</li>
+      </ul>
+
+      <div class="about-cta-row about-cta-row--left">
+        <a class="btn btn--primary" href="{{ url_for('index') }}">website scanner &rarr;</a>
+        <a class="btn btn--secondary" href="{{ url_for('repo_audit') }}">GitHub repo scan &rarr;</a>
+        <a class="btn btn--secondary" href="{{ url_for('learn_concepts') }}">interactive learn &rarr;</a>
+      </div>
+    </div>
+
+    <div id="hero-3d-stage" class="hero-3d-stage">
+      <div class="hero-3d-card">
+        <div class="hero-3d-plane hero-3d-plane--base">
+          <img
+            class="hero-3d-img"
+            src="{{ url_for('static', filename='img/about-3d-engine.jpg') }}"
+            width="960"
+            height="720"
+            alt="Isometric 3D glassmorphic security crystal connecting a live HTTPS web audit prism and a masked GitHub repository vault"
+          >
+        </div>
+
+        <div class="hero-3d-plane hero-3d-plane--circuit" aria-hidden="true">
+          <svg class="hero-orbit-svg" viewBox="0 0 360 270" fill="none">
+            <ellipse class="orbit-ring orbit-ring--outer" cx="180" cy="135" rx="146" ry="96"/>
+            <ellipse class="orbit-ring orbit-ring--inner" cx="180" cy="135" rx="108" ry="68"/>
+          </svg>
+          <div class="scan-laser-line"></div>
+        </div>
+
+        <div class="hero-3d-plane hero-3d-plane--badges" aria-hidden="true">
+          <span class="float-glass-chip float-glass-chip--emerald float-pos-tl">
+            <span class="live-pulse-dot"></span>
+            SSRF GUARD: ARMED
+          </span>
+          <span class="float-glass-chip float-glass-chip--violet float-pos-bl">
+            {{ stats.web_modules }} MODULES &middot; {{ stats.issue_rules }} RULES
+          </span>
+          <span class="float-glass-chip float-glass-chip--cyan float-pos-br">
+            REDACTION: 100% MASKED
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 2: Animated Telemetry Bento Grid -->
+  <section class="about-bento-grid reveal-on-scroll" aria-label="WebShield inventory metrics and visual telemetry">
+    <article class="about-bento-card about-bento-card--emerald">
+      <div class="about-bento-head">
+        <div>
+          <div class="about-bento-val" data-count-num="{{ stats.web_modules }}">{{ stats.web_modules }}</div>
+          <div class="about-bento-label">Web Audit Modules</div>
+        </div>
+        <svg class="bento-ring-svg" viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+          <circle class="bento-ring-bg" cx="32" cy="32" r="24"/>
+          <circle class="bento-ring-arc" cx="32" cy="32" r="24"/>
+        </svg>
+      </div>
+      <p class="about-bento-note">TLS, headers, cookies, CORS, paths, banners &amp; forms.</p>
+    </article>
+
+    <article class="about-bento-card about-bento-card--cyan">
+      <div class="about-bento-head">
+        <div>
+          <div class="about-bento-val" data-count-num="{{ stats.issue_rules }}">{{ stats.issue_rules }}</div>
+          <div class="about-bento-label">Tracked Issue Rules</div>
+        </div>
+        <svg class="bento-bars-svg" viewBox="0 0 84 48" width="84" height="48" aria-hidden="true">
+          {% for mod in modules %}
+          {% set bh = ((mod.rule_count / 7.0) * 34) | round | int %}
+          <rect
+            class="bento-spectrum-bar"
+            x="{{ loop.index0 * 12 + 2 }}"
+            y="{{ 42 - bh }}"
+            width="8"
+            height="{{ bh }}"
+            rx="2"
+          />
+          {% endfor %}
+        </svg>
+      </div>
+      <p class="about-bento-note">Mapped to {{ stats.fix_stacks }}-stack copy-paste code patches.</p>
+    </article>
+
+    <article class="about-bento-card about-bento-card--violet">
+      <div class="about-bento-head">
+        <div>
+          <div class="about-bento-val">
+            <span data-count-num="{{ stats.owasp_categories }}">{{ stats.owasp_categories }}</span> / 10
+          </div>
+          <div class="about-bento-label">OWASP Top 10:2025</div>
+        </div>
+        <svg class="bento-arc-svg" viewBox="0 0 64 64" width="58" height="58" aria-hidden="true">
+          <circle class="bento-ring-bg" cx="32" cy="32" r="24"/>
+          <circle class="bento-arc-fill" cx="32" cy="32" r="24"/>
+        </svg>
+      </div>
+      <p class="about-bento-note">6 passive telemetry zones + 4 explicit scope limits.</p>
+    </article>
+
+    <article class="about-bento-card about-bento-card--cyan">
+      <div class="about-bento-head">
+        <div>
+          <div class="about-bento-val">2 Layers</div>
+          <div class="about-bento-label">GitHub Secret Guard</div>
+        </div>
+        <svg class="bento-wave-svg" viewBox="0 0 92 42" width="92" height="42" aria-hidden="true">
+          <path class="bento-wave-bg" d="M2,28 Q16,8 30,24 T58,18 T90,14"/>
+          <path class="bento-wave-pulse" d="M2,28 Q16,8 30,24 T58,18 T90,14"/>
+        </svg>
+      </div>
+      <p class="about-bento-note">Repo tree + <code>.gitignore</code> &amp; top {{ stats.max_repo_files }} text files.</p>
+    </article>
+  </section>
+
+  <!-- Section 3: Interactive 3D Dual-Engine Packet-Trace Pipeline -->
+  <section class="about-glass-panel about-pipeline-section reveal-on-scroll" aria-labelledby="pipeline-heading">
+    <div class="about-section-head">
+      <div>
+        <span class="about-eyebrow-tag">&gt; live_execution_architecture</span>
+        <h2 id="pipeline-heading" class="about-section-title">How WebShield Scans Without Harming Targets</h2>
+      </div>
+
+      <div class="about-pipe-controls">
+        <div class="segmented-switch" role="tablist" aria-label="Architecture pipeline engine">
+          <button
+            type="button"
+            class="seg-btn is-active"
+            data-pipe-mode="website"
+            role="tab"
+            aria-selected="true"
+          >
+            Website Audit Flow
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            data-pipe-mode="repo"
+            role="tab"
+            aria-selected="false"
+          >
+            GitHub Repo Flow
+          </button>
+        </div>
+
+        <button id="pipe-trace-toggle" class="mini-btn mini-btn--accent" type="button">
+          &#9654; Play Packet Trace
+        </button>
+      </div>
+    </div>
+
+    {% for mode_key in ('website', 'repo') %}
+    {% set pipe = pipeline_modes[mode_key] %}
+    <div
+      class="pipeline-track-panel"
+      data-pipe-panel="{{ mode_key }}"
+      {% if mode_key != 'website' %}hidden{% endif %}
+    >
+      <p class="pipeline-subtitle">{{ pipe.subtitle }}</p>
+      <div class="pipeline-3d-grid">
+        {% for step in pipe.steps %}
+        <button
+          type="button"
+          class="pipe-step-card {% if loop.first %}is-active{% endif %}"
+          data-pipe-step-idx="{{ loop.index0 }}"
+          data-pipe-trace="{{ step.trace }}"
+        >
+          <span class="pipe-step-top">
+            <span class="pipe-step-num">{{ step.num }}</span>
+            <span class="pipe-step-badge">{{ step.badge }}</span>
+          </span>
+          <strong class="pipe-step-title">{{ step.title }}</strong>
+          <span class="pipe-step-detail">{{ step.detail }}</span>
+        </button>
+        {% if not loop.last %}
+        <div class="pipe-connector" aria-hidden="true">
+          <svg class="pipe-beam-svg" viewBox="0 0 40 20">
+            <line class="pipe-beam-line" x1="2" y1="10" x2="36" y2="10"/>
+            <polygon class="pipe-beam-arrow" points="32,6 39,10 32,14"/>
+          </svg>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+
+    <div class="pipe-trace-bar" aria-live="polite">
+      <span class="pipe-trace-prefix">&gt; packet_trace:</span>
+      <code id="pipe-trace-output">{{ pipeline_modes.website.steps[0].trace }}</code>
+    </div>
+  </section>
+
+  <!-- Section 4: Zero-Clutter Visual Coverage Explorers -->
+  <div class="about-explorers-grid reveal-on-scroll">
+    <!-- 4A: Click-to-Inspect 7-Module Console -->
+    <section id="about-modules-explorer" class="about-glass-panel" aria-labelledby="mod-explorer-heading">
+      <div class="about-section-head">
+        <div>
+          <span class="about-eyebrow-tag">&gt; interactive_modules // {{ stats.web_modules }} probes</span>
+          <h2 id="mod-explorer-heading" class="about-section-title">Click Any Audit Module</h2>
+        </div>
+      </div>
+
+      <div class="module-tile-grid" role="tablist" aria-label="7 Web Security Modules">
+        {% for mod in modules %}
+        <button
+          type="button"
+          class="module-tile {% if loop.first %}is-active{% endif %}"
+          role="tab"
+          aria-selected="{{ 'true' if loop.first else 'false' }}"
+          data-mod-tile="1"
+          data-mod-id="{{ mod.module_id }}"
+          data-mod-num="{{ mod.module_num }}"
+          data-mod-name="{{ mod.module_name }}"
+          data-mod-owasp="{{ mod.owasp_category }}"
+          data-mod-rules="{{ mod.rule_count }}"
+          data-mod-deduction="{{ mod.max_deduction }}"
+          data-mod-desc="{{ mod.description }}"
+          data-mod-learn-url="{{ url_for('learn_concepts') }}#{{ mod.module_id }}"
+        >
+          <span class="module-tile__top">
+            <span class="module-tile__num">{{ mod.module_num }}</span>
+            <span class="module-tile__count">{{ mod.rule_count }} rules</span>
+          </span>
+          <strong class="module-tile__name">{{ mod.short_label }}</strong>
+          <span class="module-tile__bar-track" aria-hidden="true">
+            <span class="module-tile__bar-fill" style="width: {{ mod.rule_pct }}%;"></span>
+          </span>
+        </button>
+        {% endfor %}
+      </div>
+
+      {% set first_mod = modules[0] %}
+      <div id="module-inspector-card" class="module-inspector-card" aria-live="polite">
+        <div class="module-inspector-top">
+          <span id="insp-mod-tag" class="pill-tag pill-tag--pass">
+            {{ first_mod.module_num }} &middot; {{ first_mod.short_owasp }}
+          </span>
+          <div class="module-inspector-meta">
+            <span id="insp-mod-rules" class="pill-tag">{{ first_mod.rule_count }} rules</span>
+            <span id="insp-mod-ded" class="pill-tag pill-tag--warn">Max -{{ first_mod.max_deduction }} pts</span>
+          </div>
+        </div>
+        <h3 id="insp-mod-title" class="module-inspector-title">{{ first_mod.module_name }}</h3>
+        <p id="insp-mod-desc" class="module-inspector-desc">{{ first_mod.description }}</p>
+        <a
+          id="insp-mod-learn-link"
+          class="mini-btn"
+          href="{{ url_for('learn_concepts') }}#{{ first_mod.module_id }}"
+        >
+          [open interactive lab in /learn &rarr;]
+        </a>
+      </div>
+    </section>
+
+    <!-- 4B: OWASP Top 10:2025 Visual 10-Tile Heatmap -->
+    <section id="about-owasp-explorer" class="about-glass-panel" aria-labelledby="owasp-map-heading">
+      <div class="about-section-head">
+        <div>
+          <span class="about-eyebrow-tag">&gt; owasp_top_10_2025 // honesty matrix</span>
+          <h2 id="owasp-map-heading" class="about-section-title">10-Category Visual Heatmap</h2>
+        </div>
+
+        <div class="owasp-filter-bar" aria-label="Filter OWASP tiles">
+          <button type="button" class="mini-btn is-active" data-owasp-filter="all">All (10)</button>
+          <button type="button" class="mini-btn" data-owasp-filter="active">Active (6)</button>
+          <button type="button" class="mini-btn" data-owasp-filter="boundary">Out of Scope (4)</button>
+        </div>
+      </div>
+
+      <div class="owasp-hex-grid">
+        {% for item in owasp_matrix %}
+        <button
+          type="button"
+          class="owasp-tile owasp-tile--{{ item.state }} {% if item.code == 'A02:2025' %}is-selected{% endif %}"
+          data-owasp-tile="1"
+          data-owasp-code="{{ item.code }}"
+          data-owasp-name="{{ item.name }}"
+          data-owasp-state="{{ item.state }}"
+          data-owasp-modules="{{ item.modules }}"
+          data-owasp-note="{{ item.note }}"
+        >
+          <span class="owasp-tile__top">
+            <strong class="owasp-tile__code">{{ item.code }}</strong>
+            <span class="owasp-tile__status">{{ item.badge }}</span>
+          </span>
+          <span class="owasp-tile__name">{{ item.name }}</span>
+          <span class="owasp-tile__mods">{{ item.modules }}</span>
+        </button>
+        {% endfor %}
+      </div>
+
+      <div id="owasp-inspector-strip" class="owasp-inspector-strip" aria-live="polite">
+        <strong id="insp-owasp-title">A02:2025 &mdash; Security Misconfiguration</strong>
+        <span id="insp-owasp-note">Audits headers, cookies, CORS/OPTIONS, Soft-404 paths, and server banners.</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- Section 5: 3D Ethical Perimeter & Strengths vs Limits -->
+  <section class="about-glass-panel about-perimeter-section reveal-on-scroll" aria-labelledby="perimeter-heading">
+    <div class="about-perimeter-split">
+      <div class="perimeter-visual-wrap">
+        <div class="hero-3d-card perimeter-frame">
+          <img
+            class="hero-3d-img"
+            src="{{ url_for('static', filename='img/about-3d-perimeter.jpg') }}"
+            width="960"
+            height="720"
+            alt="Isometric 3D security perimeter barrier halting passive surface probes before reaching internal private infrastructure"
+          >
+          <span class="float-glass-chip float-glass-chip--amber perimeter-chip">
+            PASSIVE PERIMETER: 0% EXPLOIT FUZZING
+          </span>
+        </div>
+      </div>
+
+      <div class="perimeter-meters-col">
+        <span class="about-eyebrow-tag">&gt; verified_posture_bounds</span>
+        <h2 id="perimeter-heading" class="about-section-title">Safety Design &amp; Scope Boundaries</h2>
+
+        <div class="capability-meters" aria-label="Quantified scanner safety bounds">
+          {% for meter in capability_meters %}
+          <div class="cap-meter">
+            <div class="cap-meter__head">
+              <span>{{ meter.label }}</span>
+              <strong class="cap-meter__val cap-meter__val--{{ meter.tone }}">{{ meter.value_label }}</strong>
+            </div>
+            <div class="cap-meter__track">
+              <div
+                class="cap-meter__fill cap-meter__fill--{{ meter.tone }}"
+                style="width: {{ meter.pct }}%;"
+              ></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <div class="pros-limits-compact">
+          <div class="compact-card compact-card--pro">
+            <h3>&gt; Advantages</h3>
+            <ul>
+              <li>Zero exploits &middot; {{ stats.max_requests }}-req cap &middot; SSRF guarded</li>
+              <li>Dual Live URL + GitHub <code>.env</code>/key coverage</li>
+              <li>100% masked keys + AI prompts &amp; PDF exports</li>
+              <li>Built-in offline Weak (0/F) &amp; Secure (95/A) benchmarks</li>
+            </ul>
+          </div>
+
+          <div class="compact-card compact-card--limit">
+            <h3>&gt; Honest Limitations</h3>
+            <ul>
+              <li>Passive surface check only (not authenticated pentesting)</li>
+              <li>Public GitHub HEAD &amp; top {{ stats.max_repo_files }} files (60 req/hr unauth)</li>
+              <li>Cloud deploys block <code>localhost</code> unless tunneled</li>
+              <li>Cloud serverless uses temporary <code>/tmp</code> SQLite</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <details class="about-reference-drawer">
+      <summary class="about-reference-summary">
+        [view complete module &amp; OWASP reference tables (printable)]
+      </summary>
+      <div class="about-reference-body">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>OWASP</th>
+                <th>Rules</th>
+                <th>Check Summary</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for mod in modules %}
+              <tr>
+                <td><code>{{ mod.module_id }}</code> &mdash; {{ mod.module_name }}</td>
+                <td><strong>{{ mod.short_owasp }}</strong></td>
+                <td>{{ mod.rule_count }}</td>
+                <td>{{ mod.description }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/about_showcase.js') }}" defer></script>
+{% endblock %}

@@ -381,6 +381,10 @@
       const raw = parseInt(slider.value || '50', 10);
       const val = Math.max(0, Math.min(100, isNaN(raw) ? 50 : raw));
       stage.style.setProperty('--wipe', val + '%');
+      const badAlpha = val < 50 ? 0.38 + (val / 50) * 0.62 : 1;
+      const safeAlpha = val > 50 ? 0.38 + ((100 - val) / 50) * 0.62 : 1;
+      stage.style.setProperty('--bad-alpha', badAlpha.toFixed(2));
+      stage.style.setProperty('--safe-alpha', safeAlpha.toFixed(2));
       if (pctLabel) {
         if (val <= 15) {
           pctLabel.textContent = val + '% · Hardened view';
